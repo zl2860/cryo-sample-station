@@ -18,7 +18,8 @@
 - 样本库存：搜索、状态与项目筛选、批次流转（待入库 / 在库 / 已领用 / 已耗尽 / 已销毁）、流转历史、CSV 导出。
 - 项目仓库：项目归集样本盒、容器 DIY、3D 库位规划、顺序安放与移出、历史记录。
 - 操作记录、订阅与用量、到期只读保护。
-- 平台侧支持人工开通/续期：`npm run subscription`。
+- 新团队上手引导、套餐展示、样本 CSV 与团队数据 JSON 导出。
+- 平台运营后台 `/platform`：令牌登录、团队列表与用量、开通/续期/暂停/删除团队、运营记录；也可用 `npm run subscription` 命令行操作。
 
 **项目仓库 3D（核心能力）**
 
@@ -47,13 +48,13 @@ demo@cryokeep.example
 CryoKeep-Demo-2026
 ```
 
-演示团队「项目仓库演示 · 测试数据」已包含 12 个样本盒、2 个容器和已安放的盒位，可直接体验 3D 仓库。
+演示团队「项目仓库演示 · 测试数据」已包含 12 个样本盒、2 个容器和已安放的盒位，可直接体验 3D 仓库。运营后台：<http://127.0.0.1:8788/platform>，令牌 `CryoKeep-Operator-2026`（仅本机演示）。
 
 ## 开发与测试
 
 ```sh
 npm run dev      # 前端 5173 + 服务端 8787
-npm test         # 单元/集成测试（58 项）
+npm test         # 单元/集成测试（67 项）
 npm run build    # 生产构建到 dist/
 ```
 
@@ -62,6 +63,7 @@ npm run build    # 生产构建到 dist/
 ```sh
 npm run build
 npm run qa                          # http://127.0.0.1:8790, warehouse@cryokeep.example / CryoKeep-QA-2026
+                                    # 运营后台 http://127.0.0.1:8790/platform，令牌 CryoKeep-Operator-2026
 npm run qa -- --reset               # 从 .data/warehouse-preview 重新播种演示数据
 npm run shots -- --out /tmp/ui      # 桌面 + 手机全页面截图
 node scripts/e2e-warehouse.mjs      # 仓库链路端到端检查（建盒 → DIY 容器 → 预览 → 安放 → 移出）
@@ -78,7 +80,8 @@ npm run shots -- --base http://127.0.0.1:5174 --out /tmp/ui
 
 ```
 src/            前端
-  Portal.jsx      云平台入口（登录、团队、概览、库存、成员、订阅、操作记录）
+  Portal.jsx      云平台入口（登录、团队、概览、库存、成员、订阅、操作记录、上手引导）
+  Platform.jsx    平台运营后台（/platform：团队、套餐、订阅、删除、运营记录）
   App.jsx         录入 App（盒图、扫码、语音、离线保存）；embedded 模式供云平台专注录入
   Warehouse.jsx   项目仓库：项目、容器 DIY、顺序安放
   Container3D.jsx three.js 透明容器与 OrbitControls 交互
@@ -87,6 +90,7 @@ shared/         前后端共用领域逻辑（样本盒、扫描门控、语音�
 server/         Node HTTP 服务、SQLite、多团队平台、Apple Vision OCR 桥接
 tests/          node:test 测试
 scripts/        启动、QA、截图、端到端、备份、订阅管理
+docs/           运营手册、平台运营 API 契约
 deploy/         Docker Compose + Caddy 部署说明
 DESIGN.md       界面与文案规范（云平台浅色 / 录入 App 深色）
 .dsh/skills/    项目内产品 UI skill，供后续开发保持同一套规范

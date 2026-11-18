@@ -187,7 +187,7 @@ export default function App({ embedded = false }) {
     [toast, setToast] = useState(null),
     [manual, setManual] = useState(""),
     [manualOpen, setManualOpen] = useState(false),
-    [mapOpen, setMapOpen] = useState(false),
+    [mapOpen, setMapOpen] = useState(true),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState("all"),
     [busy, setBusy] = useState(false);
@@ -609,253 +609,288 @@ export default function App({ embedded = false }) {
                     </div>
                   ) : (
                     <>
-                      <div className="scan-layout">
+                      <div className="scan-body">
                         <div className="scan-camera-col">
-                      <InputModes mode={mode} onChange={setMode} />
-                      <section className="camera-panel">
-                        <Scanner
-                          mode={mode}
-                          contextKey={`${active?.id || ""}:${next}`}
-                          disabled={
-                            !active ||
-                            !owned ||
-                            next === null ||
-                            busy ||
-                            !!modal ||
-                            hasConflict
-                          }
-                          onDetected={detect}
-                          onRecognized={(lines) =>
-                            setModal({
-                              type: "confirm",
-                              code: lines[0].text,
-                              source: "handwriting",
-                              lines,
-                            })
-                          }
-                          ocr={canRecognizeText}
-                          onError={(msg) => notify(msg, "error")}
-                          auto={prefs.auto}
-                        />
-                      </section>
-                      {mode === "handwriting" && (
-                        <p className="ocr-note">
-                          <CircleAlert size={14} />
-                          {canRecognizeText
-                            ? "将编号对准取景框，识别后核对再确认入格。"
-                            : "文字识别尚未连接，可先手动输入编号。"}
-                        </p>
-                      )}
-                        </div>
-                        <div className="scan-side-col">
-                      <div
-                        className="scan-info"
-                        aria-live="polite"
-                        aria-atomic="true"
-                      >
-                        <div className="scan-info-count">
-                          <span>已记录</span>
-                          <b>
-                            {samples.length}
-                            <small> / {boxTotal} 管</small>
-                          </b>
-                        </div>
-                        <div>
-                          <span>当前</span>
-                          <b>
-                            {lastSample
-                              ? slotLabel(lastSample.slot, active.cols)
-                              : "—"}
-                          </b>
-                        </div>
-                        <div>
-                          <span>待录</span>
-                          <b>
-                            {next === null
-                              ? "已录满"
-                              : slotLabel(next, active.cols)}
-                          </b>
-                        </div>
-                        <div className="scan-info-last">
-                          <span>最近编号</span>
-                          <b>
-                            {lastSample
-                              ? (lastSample.code ?? "空标签 · 待补录")
-                              : "—"}
-                          </b>
-                        </div>
-                      </div>
-                      <div className="scan-action-row">
-                        <button
-                          className="secondary"
-                          disabled={
-                            !owned || next === null || busy || hasConflict
-                          }
-                          onClick={() => record(null, "blank")}
-                        >
-                          <Tag size={18} />
-                          空标签
-                        </button>
-                        <button
-                          className="secondary"
-                          disabled={
-                            !samples.length || !owned || busy || hasConflict
-                          }
-                          onClick={() =>
-                            setModal({
-                              type: "undo",
-                              sample: lastSample,
-                              box: active,
-                            })
-                          }
-                        >
-                          <Undo2 size={18} />
-                          撤销上一管
-                        </button>
-                        <button
-                          className="text-button"
-                          aria-expanded={manualOpen}
-                          disabled={!owned || next === null || busy || hasConflict}
-                          onClick={() => {
-                            const nextOpen = !manualOpen;
-                            setManualOpen(nextOpen);
-                            if (nextOpen)
-                              requestAnimationFrame(() => {
-                                manualInput.current?.focus();
-                                manualInput.current?.scrollIntoView({
-                                  block: "nearest",
-                                });
-                              });
-                          }}
-                        >
-                          <PencilLine size={16} />
-                          手动输入
-                        </button>
-                      </div>
-                      {manualOpen && (
-                        <form
-                          className="manual-form"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            if (manual.trim()) record(manual.trim(), "manual");
-                          }}
-                        >
-                          <label htmlFor="manual-code">
-                            输入样本编号
-                            <span>保留前导零与原始字符</span>
-                          </label>
-                          <div className="input-action">
-                            <input
-                              ref={manualInput}
-                              id="manual-code"
-                              value={manual}
-                              onChange={(e) => setManual(e.target.value)}
-                              onFocus={(e) =>
-                                e.currentTarget.scrollIntoView({
-                                  block: "nearest",
+                          <InputModes mode={mode} onChange={setMode} />
+                          <section className="camera-panel">
+                            <Scanner
+                              mode={mode}
+                              contextKey={`${active?.id || ""}:${next}`}
+                              disabled={
+                                !active ||
+                                !owned ||
+                                next === null ||
+                                busy ||
+                                !!modal ||
+                                hasConflict
+                              }
+                              onDetected={detect}
+                              onRecognized={(lines) =>
+                                setModal({
+                                  type: "confirm",
+                                  code: lines[0].text,
+                                  source: "handwriting",
+                                  lines,
                                 })
                               }
-                              placeholder="输入编号后按回车录入"
-                              autoComplete="off"
-                              autoCapitalize="off"
-                              maxLength={120}
+                              ocr={canRecognizeText}
+                              onError={(msg) => notify(msg, "error")}
+                              auto={prefs.auto}
+                            />
+                          </section>
+                          {mode === "handwriting" && (
+                            <p className="ocr-note">
+                              <CircleAlert size={14} />
+                              {canRecognizeText
+                                ? "将编号对准取景框，识别后核对再确认入格。"
+                                : "文字识别尚未连接，可先手动输入编号。"}
+                            </p>
+                          )}
+                        </div>
+                        <div className="scan-map">
+                          <button
+                            className="map-toggle"
+                            aria-expanded={mapOpen}
+                            onClick={() => setMapOpen((open) => !open)}
+                          >
+                            <LayoutGrid size={16} />
+                            <span>{mapOpen ? "收起盒图" : "展开盒图"}</span>
+                            <span className="map-toggle-meta">
+                              {active.rows} × {active.cols} ·{" "}
+                              {lastSample
+                                ? `当前 ${slotLabel(lastSample.slot, active.cols)}`
+                                : `待录 ${slotLabel(next ?? 0, active.cols)}`}
+                            </span>
+                            <ChevronDown
+                              size={16}
+                              className={`map-toggle-chevron ${mapOpen ? "is-open" : ""}`}
+                            />
+                          </button>
+                          {mapOpen ? (
+                            <section className="box-map panel">
+                              <div className="box-map-head">
+                                <span>左上角为 A1，从左至右逐行填满</span>
+                                <button
+                                  className="text-button"
+                                  onClick={() =>
+                                    setModal({
+                                      type: "viewbox",
+                                      box: active,
+                                      focusSlot: lastSample?.slot,
+                                    })
+                                  }
+                                >
+                                  <LayoutGrid size={14} />
+                                  放大盒图
+                                </button>
+                              </div>
+                              <BoxGrid
+                                box={active}
+                                fit={{ height: 320, cell: 32 }}
+                                samples={samples}
+                                next={next}
+                                current={lastSample?.slot}
+                                onCell={openCell}
+                              />
+                              <div className="grid-legend">
+                                <span>
+                                  <i className="legend-current" />
+                                  当前
+                                </span>
+                                <span>
+                                  <i className="legend-filled" />
+                                  已录入
+                                </span>
+                                <span>
+                                  <i className="legend-blank" />
+                                  空标签
+                                </span>
+                                <span>
+                                  <i className="legend-next" />
+                                  待录
+                                </span>
+                              </div>
+                              <div className="box-progress">
+                                <div>
+                                  <span>装盒进度</span>
+                                  <b>
+                                    {samples.length}
+                                    <span> / {boxTotal} 管</span>
+                                  </b>
+                                </div>
+                                <progress
+                                  max={boxTotal}
+                                  value={samples.length}
+                                />
+                              </div>
+                            </section>
+                          ) : (
+                            <div className="map-collapsed" aria-live="polite">
+                              <span>
+                                当前{" "}
+                                <b>
+                                  {lastSample
+                                    ? slotLabel(lastSample.slot, active.cols)
+                                    : "—"}
+                                </b>
+                              </span>
+                              <span>
+                                待录{" "}
+                                <b>
+                                  {next === null
+                                    ? "已录满"
+                                    : slotLabel(next, active.cols)}
+                                </b>
+                              </span>
+                              <span>
+                                已记录 <b>{samples.length} / {boxTotal} 管</b>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="scan-side-col">
+                          <div
+                            className="scan-info"
+                            aria-live="polite"
+                            aria-atomic="true"
+                          >
+                            <div className="scan-info-count">
+                              <span>已记录</span>
+                              <b>
+                                {samples.length}
+                                <small> / {boxTotal} 管</small>
+                              </b>
+                            </div>
+                            <div>
+                              <span>当前</span>
+                              <b>
+                                {lastSample
+                                  ? slotLabel(lastSample.slot, active.cols)
+                                  : "—"}
+                              </b>
+                            </div>
+                            <div>
+                              <span>待录</span>
+                              <b>
+                                {next === null
+                                  ? "已录满"
+                                  : slotLabel(next, active.cols)}
+                              </b>
+                            </div>
+                            <div className="scan-info-last">
+                              <span>最近编号</span>
+                              <b>
+                                {lastSample
+                                  ? (lastSample.code ?? "空标签 · 待补录")
+                                  : "—"}
+                              </b>
+                            </div>
+                          </div>
+                          <div className="scan-action-row">
+                            <button
+                              className="secondary"
                               disabled={
                                 !owned || next === null || busy || hasConflict
                               }
-                            />
-                            <button
-                              type="submit"
-                              className="primary"
-                              disabled={
-                                !manual.trim() ||
-                                busy ||
-                                hasConflict ||
-                                !owned ||
-                                next === null
-                              }
+                              onClick={() => record(null, "blank")}
                             >
-                              <ArrowRight size={18} />
-                              <span className="sr-only">录入编号</span>
+                              <Tag size={18} />
+                              空标签
                             </button>
-                          </div>
-                        </form>
-                      )}
-                        </div>
-                      </div>
-                      <button
-                        className="map-toggle"
-                        aria-expanded={mapOpen}
-                        onClick={() => setMapOpen((open) => !open)}
-                      >
-                        <LayoutGrid size={16} />
-                        <span>{mapOpen ? "收起盒图" : "展开盒图"}</span>
-                        <span className="map-toggle-meta">
-                          {active.rows} × {active.cols} ·{" "}
-                          {lastSample
-                            ? `当前 ${slotLabel(lastSample.slot, active.cols)}`
-                            : `待录 ${slotLabel(next ?? 0, active.cols)}`}
-                        </span>
-                        <ChevronDown
-                          size={16}
-                          className={`map-toggle-chevron ${mapOpen ? "is-open" : ""}`}
-                        />
-                      </button>
-                      {mapOpen && (
-                        <section className="box-map panel">
-                          <div className="box-map-head">
-                            <span>左上角为 A1，从左至右逐行填满</span>
                             <button
-                              className="text-button"
+                              className="secondary"
+                              disabled={
+                                !samples.length || !owned || busy || hasConflict
+                              }
                               onClick={() =>
                                 setModal({
-                                  type: "viewbox",
+                                  type: "undo",
+                                  sample: lastSample,
                                   box: active,
-                                  focusSlot: lastSample?.slot,
                                 })
                               }
                             >
-                              <LayoutGrid size={14} />
-                              放大盒图
+                              <Undo2 size={18} />
+                              撤销上一管
+                            </button>
+                            <button
+                              className="text-button"
+                              aria-expanded={manualOpen}
+                              disabled={
+                                !owned || next === null || busy || hasConflict
+                              }
+                              onClick={() => {
+                                const nextOpen = !manualOpen;
+                                setManualOpen(nextOpen);
+                                if (nextOpen)
+                                  requestAnimationFrame(() => {
+                                    manualInput.current?.focus();
+                                    manualInput.current?.scrollIntoView({
+                                      block: "nearest",
+                                    });
+                                  });
+                              }}
+                            >
+                              <PencilLine size={16} />
+                              手动输入
                             </button>
                           </div>
-                          <BoxGrid
-                            box={active}
-                            fit={{ height: 320, cell: 32 }}
-                            samples={samples}
-                            next={next}
-                            current={lastSample?.slot}
-                            onCell={openCell}
-                          />
-                          <div className="grid-legend">
-                            <span>
-                              <i className="legend-current" />
-                              当前
-                            </span>
-                            <span>
-                              <i className="legend-filled" />
-                              已录入
-                            </span>
-                            <span>
-                              <i className="legend-blank" />
-                              空标签
-                            </span>
-                            <span>
-                              <i className="legend-next" />
-                              待录
-                            </span>
-                          </div>
-                          <div className="box-progress">
-                            <div>
-                              <span>装盒进度</span>
-                              <b>
-                                {samples.length}
-                                <span> / {boxTotal} 管</span>
-                              </b>
-                            </div>
-                            <progress max={boxTotal} value={samples.length} />
-                          </div>
-                        </section>
-                      )}
+                          {manualOpen && (
+                            <form
+                              className="manual-form"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (manual.trim())
+                                  record(manual.trim(), "manual");
+                              }}
+                            >
+                              <label htmlFor="manual-code">
+                                输入样本编号
+                                <span>保留前导零与原始字符</span>
+                              </label>
+                              <div className="input-action">
+                                <input
+                                  ref={manualInput}
+                                  id="manual-code"
+                                  value={manual}
+                                  onChange={(e) => setManual(e.target.value)}
+                                  onFocus={(e) =>
+                                    e.currentTarget.scrollIntoView({
+                                      block: "nearest",
+                                    })
+                                  }
+                                  placeholder="输入编号后按回车录入"
+                                  autoComplete="off"
+                                  autoCapitalize="off"
+                                  maxLength={120}
+                                  disabled={
+                                    !owned ||
+                                    next === null ||
+                                    busy ||
+                                    hasConflict
+                                  }
+                                />
+                                <button
+                                  type="submit"
+                                  className="secondary manual-submit"
+                                  aria-label="录入编号"
+                                  disabled={
+                                    !manual.trim() ||
+                                    busy ||
+                                    hasConflict ||
+                                    !owned ||
+                                    next === null
+                                  }
+                                >
+                                  <ArrowRight size={18} />
+                                  <span className="sr-only">录入编号</span>
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </div>
+                      </div>
+
                     </>
                   )}
                 </>

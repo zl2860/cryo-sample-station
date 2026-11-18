@@ -15,7 +15,9 @@ await mkdir(dataDir, { recursive: true });
 const saas =
   process.env.SAAS_MODE === "1" ||
   (process.env.SAAS_MODE !== "0" && !process.env.TEAM_TOKEN);
-const platform = saas ? createPlatform(dataDir) : null;
+const platform = saas
+  ? createPlatform(dataDir, { operatorToken: process.env.OPERATOR_TOKEN })
+  : null;
 const db = saas ? null : createDatabase(path.join(dataDir, "samples.sqlite"));
 const host = process.env.HOST || "127.0.0.1",
   port = Number(process.env.PORT || 8787),
@@ -63,12 +65,27 @@ if (publicOrigin && !publicOrigin.startsWith("https://"))
   throw new Error("PUBLIC_ORIGIN 必须使用 HTTPS");
 const cookie = (secret, remove = false) =>
   `cryokeep_session=${secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${remove ? 0 : 604800}${publicOrigin || process.env.TLS_CERT ? "; Secure" : ""}`;
+const operatorCookie = (secret, remove = false) =>
+  `cryokeep_operator=${secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${remove ? 0 : 2592000}${publicOrigin || process.env.TLS_CERT ? "; Secure" : ""}`;
 const sessionToken = (req) =>
   (req.headers.cookie || "")
     .split(";")
     .map((s) => s.trim())
     .find((s) => s.startsWith("cryokeep_session="))
     ?.slice("cryokeep_session=".length) || "";
+const operatorSessionToken = (req) =>
+  (req.headers.cookie || "")
+    .split(";")
+    .map((s) => s.trim())
+    .find((s) => s.startsWith("cryokeep_operator="))
+    ?.slice("cryokeep_operator=".length) || "";
+const decodeRouteId = (value) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return "";
+  }
+};
 let ocrActive = 0;
 async function handler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -103,6 +120,64 @@ async function handler(req, res) {
             throw new HttpError(400, "请求数据无效");
           return data;
         };
+        if (url.pathname.startsWith("/api/platform/")) {
+          if (url.pathname === "/api/platform/login" && req.method === "POST") {
+            platform.throttle(`operator:${req.socket.remoteAddress}`);
+            const payload = await input();
+            const secret = platform.operatorLogin(payload.token);
+            res.setHeader("Set-Cookie", operatorCookie(secret));
+            return json(res, 200, { ok: true, plans: platform.plans() });
+          }
+          if (
+            url.pathname === "/api/platform/session" &&
+            req.method === "GET"
+          ) {
+            platform.operatorAuth(operatorSessionToken(req));
+            return json(res, 200, { ok: true });
+          }
+          if (
+            url.pathname === "/api/platform/logout" &&
+            req.method === "POST"
+          ) {
+            platform.operatorAuth(operatorSessionToken(req));
+            platform.operatorLogout(operatorSessionToken(req));
+            res.setHeader("Set-Cookie", operatorCookie("", true));
+            return json(res, 200, { ok: true });
+          }
+          // Every remaining platform route requires a live operator session.
+          platform.operatorAuth(operatorSessionToken(req));
+          if (url.pathname === "/api/platform/overview" && req.method === "GET")
+            return json(res, 200, platform.platformOverview());
+          if (url.pathname === "/api/platform/teams" && req.method === "GET")
+            return json(res, 200, { teams: platform.platformTeams() });
+          if (url.pathname === "/api/platform/audit" && req.method === "GET")
+            return json(res, 200, { actions: platform.platformAudit() });
+          if (url.pathname === "/api/platform/plans" && req.method === "GET")
+            return json(res, 200, { plans: platform.plans() });
+          const subscription = url.pathname.match(
+            /^\/api\/platform\/teams\/([^/]+)\/subscription$/,
+          );
+          if (subscription && req.method === "POST")
+            return json(res, 200, {
+              team: platform.platformSetSubscription(
+                decodeRouteId(subscription[1]),
+                await input(),
+              ),
+            });
+          const deletion = url.pathname.match(
+            /^\/api\/platform\/teams\/([^/]+)\/delete$/,
+          );
+          if (deletion && req.method === "POST")
+            return json(
+              res,
+              200,
+              platform.platformDeleteTeam(
+                decodeRouteId(deletion[1]),
+                await input(),
+              ),
+            );
+          return json(res, 404, { error: "接口不存在" });
+        }
         if (
           ["/api/auth/register", "/api/auth/login"].includes(url.pathname) &&
           req.method === "POST"
@@ -150,6 +225,15 @@ async function handler(req, res) {
           );
         if (url.pathname === "/api/audit" && req.method === "GET")
           return json(res, 200, platform.audit(user, team.id));
+        if (url.pathname === "/api/export" && req.method === "GET") {
+          const exported = platform.exportTeam(user, team.id);
+          res.writeHead(200, {
+            "content-type": "application/json; charset=utf-8",
+            "content-disposition": `attachment; filename="cryokeep-team-${team.id}.json"`,
+            "cache-control": "no-store",
+          });
+          return res.end(JSON.stringify(exported));
+        }
         if (url.pathname === "/api/operations" && req.method === "POST")
           return json(
             res,

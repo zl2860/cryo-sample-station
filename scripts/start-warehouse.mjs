@@ -51,6 +51,10 @@ async function main() {
     // This launcher always serves the local demo over HTTP.
     for (const key of ["PUBLIC_ORIGIN", "TLS_CERT", "TLS_KEY", "TEAM_TOKEN"])
       delete env[key];
+    // Demo-only operator token for the local console; override with env for
+    // anything reachable beyond this Mac.
+    env.OPERATOR_TOKEN =
+      process.env.OPERATOR_TOKEN || "CryoKeep-Operator-2026";
     const child = spawn(
       process.execPath,
       [path.join(root, "server", "index.mjs")],

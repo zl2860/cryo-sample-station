@@ -6,8 +6,10 @@ import {
   timingSafeEqual,
   createHash,
 } from "node:crypto";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { WAREHOUSE_OPERATIONS } from "../shared/warehouse.mjs";
+import { PLAN_LIST, isPlan } from "../shared/plans.mjs";
 import { createDatabase } from "./database.mjs";
 
 export class HttpError extends Error {
@@ -36,16 +38,40 @@ const passwordOf = (value) => {
     fail(400, "密码须为 12–128 位");
   return value;
 };
-export function createPlatform(directory) {
+const OPERATOR_ACTOR = "platform-operator";
+const OPERATOR_MIN_TOKEN = 16;
+const OPERATOR_SESSION_TTL = 30 * 86400000;
+const integerOf = (value) => {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim() !== "") return Number(value);
+  return Number.NaN;
+};
+export function createPlatform(directory, options = {}) {
   const db = new DatabaseSync(path.join(directory, "platform.sqlite"));
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT NOT NULL,status TEXT NOT NULL,expires INTEGER NOT NULL,seats INTEGER NOT NULL,created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT NOT NULL,status TEXT NOT NULL,expires INTEGER NOT NULL,seats INTEGER NOT NULL,plan TEXT NOT NULL DEFAULT 'trial',created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS members(team_id TEXT REFERENCES teams(id),user_id TEXT REFERENCES users(id),role TEXT NOT NULL,PRIMARY KEY(team_id,user_id));
     CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,team_id TEXT REFERENCES teams(id),email TEXT NOT NULL,role TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,team_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY,count INTEGER NOT NULL,expires INTEGER NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY,count INTEGER NOT NULL,expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS operator_sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS platform_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,team_id TEXT NOT NULL,team_name TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL);`);
+  // Older databases predate the plan column; migrate them in place, exactly once.
+  if (
+    !db
+      .prepare("PRAGMA table_info(teams)")
+      .all()
+      .some((column) => column.name === "plan")
+  )
+    db.exec("ALTER TABLE teams ADD COLUMN plan TEXT NOT NULL DEFAULT 'trial'");
+  const operatorToken =
+    typeof options?.operatorToken === "string" ? options.operatorToken : "";
+  const operatorEnabled = operatorToken.length >= OPERATOR_MIN_TOKEN;
+  const requireOperator = () => {
+    if (!operatorEnabled) fail(503, "运营后台未启用");
+  };
   const tenants = new Map();
   const audit = (team, actor, action, detail) =>
     db
@@ -71,6 +97,262 @@ export function createPlatform(directory) {
         createDatabase(path.join(directory, `team-${id}.sqlite`)),
       );
     return tenants.get(id);
+  };
+  const teamFile = (id) => path.join(directory, `team-${id}.sqlite`);
+  // Aggregate reads must never fail because a team database is missing or unreadable.
+  const readSnapshot = (id) => {
+    if (!existsSync(teamFile(id))) return null;
+    try {
+      return teamDB(id).read();
+    } catch {
+      return null;
+    }
+  };
+  const activityDbs = new Map();
+  const lastActivityOf = (id) => {
+    if (!existsSync(teamFile(id))) return null;
+    try {
+      let connection = activityDbs.get(id);
+      if (!connection) {
+        connection = new DatabaseSync(teamFile(id));
+        activityDbs.set(id, connection);
+      }
+      return (
+        connection
+          .prepare("SELECT MAX(received_at) AS at FROM operations")
+          .get()?.at ?? null
+      );
+    } catch {
+      return null;
+    }
+  };
+  const closeActivity = (id) => {
+    const connection = activityDbs.get(id);
+    if (!connection) return;
+    activityDbs.delete(id);
+    try {
+      connection.close();
+    } catch {}
+  };
+  const membersOf = (id) =>
+    db
+      .prepare(
+        "SELECT u.id,u.email,u.name,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE team_id=? ORDER BY u.name",
+      )
+      .all(id);
+  const auditOf = (id) => ({
+    account: db
+      .prepare(
+        "SELECT a.*,u.name AS actor_name FROM audit a LEFT JOIN users u ON a.actor=u.id WHERE team_id=? ORDER BY a.id DESC LIMIT 100",
+      )
+      .all(id),
+    operations: teamDB(id).history(),
+  });
+  const teamSummary = (team) => {
+    const now = Date.now();
+    const members = db
+      .prepare("SELECT COUNT(*) AS n FROM members WHERE team_id=?")
+      .get(team.id).n;
+    const invites = db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM invites WHERE team_id=? AND used=0 AND expires>?",
+      )
+      .get(team.id, now).n;
+    const state = readSnapshot(team.id) || {};
+    return {
+      id: team.id,
+      name: team.name,
+      plan: team.plan || "trial",
+      status: team.status,
+      expires: team.expires,
+      seats: team.seats,
+      createdAt: team.created_at,
+      members,
+      invites,
+      samples: state.samples?.length || 0,
+      boxes: state.boxes?.length || 0,
+      projects: state.projects?.length || 0,
+      containers: (state.containers || []).filter(
+        (container) => !container.archivedAt,
+      ).length,
+      lastActivity: lastActivityOf(team.id),
+    };
+  };
+  const platformTeams = () =>
+    db
+      .prepare("SELECT * FROM teams ORDER BY created_at DESC, rowid DESC")
+      .all()
+      .map(teamSummary);
+  const platformOverview = () => {
+    const now = Date.now();
+    const result = {
+      teams: 0,
+      active: 0,
+      trial: 0,
+      suspended: 0,
+      expiringSoon: 0,
+      members: db.prepare("SELECT COUNT(*) AS n FROM members").get().n,
+      samples: 0,
+      boxes: 0,
+      projects: 0,
+      containers: 0,
+    };
+    for (const team of db.prepare("SELECT * FROM teams").all()) {
+      result.teams++;
+      if (team.status === "active") result.active++;
+      else if (team.status === "trial") result.trial++;
+      else if (team.status === "suspended") result.suspended++;
+      if (
+        ["trial", "active"].includes(team.status) &&
+        team.expires > now &&
+        team.expires <= now + 7 * 86400000
+      )
+        result.expiringSoon++;
+      const state = readSnapshot(team.id) || {};
+      result.samples += state.samples?.length || 0;
+      result.boxes += state.boxes?.length || 0;
+      result.projects += state.projects?.length || 0;
+      result.containers += (state.containers || []).filter(
+        (container) => !container.archivedAt,
+      ).length;
+    }
+    return result;
+  };
+  const platformAudit = () =>
+    db
+      .prepare("SELECT * FROM platform_audit ORDER BY id DESC LIMIT 100")
+      .all()
+      .map((row) => ({
+        id: row.id,
+        teamId: row.team_id,
+        teamName: row.team_name,
+        action: row.action,
+        detail: row.detail,
+        actor: row.actor,
+        at: row.at,
+      }));
+  const platformLog = (teamId, teamName, action, detail) =>
+    db
+      .prepare(
+        "INSERT INTO platform_audit(team_id,team_name,action,detail,actor,at) VALUES(?,?,?,?,?,?)",
+      )
+      .run(
+        teamId,
+        teamName,
+        action,
+        detail,
+        OPERATOR_ACTOR,
+        new Date().toISOString(),
+      );
+  const operatorLogin = (input) => {
+    requireOperator();
+    // Hash both sides first so the comparison never leaks the token length.
+    const provided = createHash("sha256")
+      .update(typeof input === "string" ? input : "")
+      .digest();
+    const expected = createHash("sha256").update(operatorToken).digest();
+    if (!timingSafeEqual(provided, expected)) fail(401, "运营令牌错误");
+    db.prepare("DELETE FROM operator_sessions WHERE expires<?").run(Date.now());
+    const secret = token();
+    db.prepare("INSERT INTO operator_sessions VALUES(?,?)").run(
+      hash(secret),
+      Date.now() + OPERATOR_SESSION_TTL,
+    );
+    return secret;
+  };
+  const operatorAuth = (secret) => {
+    requireOperator();
+    const row = db
+      .prepare(
+        "SELECT token FROM operator_sessions WHERE token=? AND expires>?",
+      )
+      .get(hash(secret || ""), Date.now());
+    if (!row) fail(401, "请登录运营后台");
+    return { actor: OPERATOR_ACTOR };
+  };
+  const operatorLogout = (secret) => {
+    db.prepare("DELETE FROM operator_sessions WHERE token=?").run(
+      hash(secret || ""),
+    );
+  };
+  const exportTeam = (user, id) => {
+    const team = access(user, id);
+    manage(team);
+    return {
+      exportedAt: new Date().toISOString(),
+      team,
+      members: membersOf(id),
+      state: teamDB(id).read(),
+      audit: auditOf(id),
+    };
+  };
+  const platformSetSubscription = (id, input = {}) => {
+    const data = input && typeof input === "object" ? input : {};
+    const team = db.prepare("SELECT * FROM teams WHERE id=?").get(id);
+    if (!team) fail(404, "团队不存在");
+    const days = integerOf(data.days),
+      seats = integerOf(data.seats),
+      status = data.status,
+      plan = data.plan;
+    if (!["active", "trial", "suspended"].includes(status))
+      fail(400, "订阅状态无效");
+    if (!Number.isInteger(days) || days < 1 || days > 3660)
+      fail(400, "订阅天数须为 1–3660 的整数");
+    if (!Number.isInteger(seats) || seats < 1 || seats > 10000)
+      fail(400, "成员名额须为 1–10000 的整数");
+    if (typeof plan !== "string" || !isPlan(plan)) fail(400, "套餐无效");
+    const used = db
+      .prepare("SELECT COUNT(*) AS n FROM members WHERE team_id=?")
+      .get(id).n;
+    const reserved = db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM invites WHERE team_id=? AND used=0 AND expires>?",
+      )
+      .get(id, Date.now()).n;
+    if (seats < used + reserved)
+      fail(400, "名额不得小于当前成员数与有效邀请数之和");
+    const expires = Date.now() + days * 86400000;
+    const detail = `${status}, ${days} 天, ${seats} 名额, ${plan}`;
+    transaction(() => {
+      db.prepare(
+        "UPDATE teams SET status=?,expires=?,seats=?,plan=? WHERE id=?",
+      ).run(status, expires, seats, plan, id);
+      audit(id, OPERATOR_ACTOR, "SUBSCRIPTION", detail);
+      platformLog(id, team.name, "SUBSCRIPTION", detail);
+    });
+    return teamSummary(db.prepare("SELECT * FROM teams WHERE id=?").get(id));
+  };
+  const platformDeleteTeam = (id, input = {}) => {
+    const team = db.prepare("SELECT * FROM teams WHERE id=?").get(id);
+    if (!team) fail(404, "团队不存在");
+    const confirmName =
+      typeof input?.confirmName === "string" ? input.confirmName : "";
+    if (confirmName !== team.name)
+      fail(400, "团队名称不匹配，请输入完整团队名称以确认删除");
+    // Release every open handle first, otherwise the database files stay locked.
+    const tenant = tenants.get(id);
+    if (tenant) {
+      tenants.delete(id);
+      try {
+        tenant.close();
+      } catch {}
+    }
+    closeActivity(id);
+    try {
+      for (const suffix of ["", "-wal", "-shm"])
+        rmSync(`${teamFile(id)}${suffix}`, { force: true });
+    } catch {
+      // Rows are untouched; the operator can retry the deletion.
+      fail(500, "团队数据文件删除失败，请重试");
+    }
+    transaction(() => {
+      db.prepare("DELETE FROM members WHERE team_id=?").run(id);
+      db.prepare("DELETE FROM invites WHERE team_id=?").run(id);
+      db.prepare("DELETE FROM audit WHERE team_id=?").run(id);
+      db.prepare("DELETE FROM teams WHERE id=?").run(id);
+      platformLog(id, team.name, "DELETE_TEAM", "团队及全部数据已删除");
+    });
+    return { ok: true };
   };
   const teamsFor = (id) =>
     db
@@ -99,7 +381,24 @@ export function createPlatform(directory) {
     teamDB,
     access,
     writable,
+    operatorEnabled,
+    plans() {
+      return PLAN_LIST.map((plan) => ({
+        ...plan,
+        features: [...plan.features],
+      }));
+    },
+    operatorLogin,
+    operatorAuth,
+    operatorLogout,
+    platformOverview,
+    platformTeams,
+    platformAudit,
+    platformSetSubscription,
+    platformDeleteTeam,
+    exportTeam,
     close() {
+      for (const id of [...activityDbs.keys()]) closeActivity(id);
       for (const tenant of tenants.values()) tenant.close();
       db.close();
     },
@@ -171,12 +470,15 @@ export function createPlatform(directory) {
       const id = randomUUID(),
         name = clean(input.name, "团队名称");
       transaction(() => {
-        db.prepare("INSERT INTO teams VALUES(?,?,?,?,?,?)").run(
+        db.prepare(
+          "INSERT INTO teams(id,name,status,expires,seats,plan,created_at) VALUES(?,?,?,?,?,?,?)",
+        ).run(
           id,
           name,
           "trial",
           Date.now() + 14 * 86400000,
           5,
+          "trial",
           new Date().toISOString(),
         );
         db.prepare("INSERT INTO members VALUES(?,?,?)").run(
@@ -190,11 +492,7 @@ export function createPlatform(directory) {
     },
     members(user, id) {
       access(user, id);
-      return db
-        .prepare(
-          "SELECT u.id,u.email,u.name,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE team_id=? ORDER BY u.name",
-        )
-        .all(id);
+      return membersOf(id);
     },
     invite(user, id, input) {
       const team = access(user, id);
@@ -361,14 +659,7 @@ export function createPlatform(directory) {
     audit(user, id) {
       const team = access(user, id);
       manage(team);
-      return {
-        account: db
-          .prepare(
-            "SELECT a.*,u.name AS actor_name FROM audit a LEFT JOIN users u ON a.actor=u.id WHERE team_id=? ORDER BY a.id DESC LIMIT 100",
-          )
-          .all(id),
-        operations: teamDB(id).history(),
-      };
+      return auditOf(id);
     },
   };
 }

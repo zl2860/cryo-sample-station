@@ -18,6 +18,7 @@ import {
   Cuboid,
   Menu,
   Copy,
+  Check,
 } from "lucide-react";
 import App from "./App";
 import {
@@ -31,6 +32,7 @@ import {
   acceptServerState,
 } from "./store";
 import { csvText, slotLabel } from "../shared/model.mjs";
+import { planOf } from "../shared/plans.mjs";
 import "./portal.css";
 const Warehouse = lazy(() => import("./Warehouse"));
 let activeUserId = null;
@@ -127,6 +129,21 @@ const clearStoredTeam = () => {
     sessionStorage.removeItem(TEAM_KEY);
   } catch {
     /* ignore */
+  }
+};
+const onboardingStorageKey = (teamId) => `cryokeep-onboarding:${teamId}`;
+const isOnboardingDismissed = (teamId) => {
+  try {
+    return localStorage.getItem(onboardingStorageKey(teamId)) === "dismissed";
+  } catch {
+    return false;
+  }
+};
+const dismissOnboardingFor = (teamId) => {
+  try {
+    localStorage.setItem(onboardingStorageKey(teamId), "dismissed");
+  } catch {
+    /* 存储不可用时仅本次会话隐藏 */
   }
 };
 const tagClass = (status) =>
@@ -475,7 +492,12 @@ function Workspace({ user, initialTeam }) {
     [audit, setAudit] = useState(null),
     [auditTab, setAuditTab] = useState("operations"),
     [invFilter, setInvFilter] = useState("all"),
-    [copied, setCopied] = useState(false);
+    [copied, setCopied] = useState(false),
+    [onboardingHidden, setOnboardingHidden] = useState(() =>
+      isOnboardingDismissed(initialTeam.id),
+    ),
+    [exporting, setExporting] = useState(false),
+    [exportError, setExportError] = useState("");
   const view = useStore();
   const autoRecorded = useRef(false);
   const editable =
@@ -560,6 +582,45 @@ function Workspace({ user, initialTeam }) {
       setNotice("变更已保存，操作记录已留存。");
     });
   }
+  async function downloadTeamJson() {
+    setExporting(true);
+    setExportError("");
+    try {
+      const res = await fetch("/api/export", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: {
+          "X-CryoKeep-Client": "web",
+          ...(activeUserId ? { "X-User-Id": activeUserId } : {}),
+          "X-Team-Id": team.id,
+        },
+      });
+      if (!res.ok) {
+        let message = "导出失败，请稍后重试。";
+        try {
+          const body = await res.json();
+          if (body?.error) message = body.error;
+        } catch {
+          /* 非 JSON 错误响应 */
+        }
+        throw new Error(message);
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      const filename = match?.[1] || `cryokeep-team-${team.id}.json`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setExportError(e.message || "导出失败，请稍后重试。");
+    } finally {
+      setExporting(false);
+    }
+  }
   const nav = [
     ["overview", LayoutDashboard, "概览"],
     ["inventory", Archive, "样本库存"],
@@ -602,6 +663,48 @@ function Workspace({ user, initialTeam }) {
       : view.outbox.length
         ? { text: `${view.outbox.length} 条待同步`, online: false }
         : { text: "连接待确认", online: false };
+  const plan = planOf(team.plan);
+  const projectCount = (view.state.projects || []).length;
+  const containerCount = (view.state.containers || []).length;
+  const onboardingSteps = [
+    {
+      key: "members",
+      label: "邀请团队成员",
+      desc: "添加录入员或管理员，分配操作权限。",
+      done: members.length > 1,
+      cta: manage ? "邀请成员" : "查看成员",
+      go: () => changeTab("members"),
+    },
+    {
+      key: "project",
+      label: "创建第一个项目",
+      desc: "项目用于归集样本盒与容器。",
+      done: projectCount > 0,
+      cta: "创建项目",
+      go: () => changeTab("warehouse"),
+    },
+    {
+      key: "box",
+      label: "录入第一个样本盒",
+      desc: "创建样本盒后扫码或手动录入。",
+      done: view.state.boxes.length > 0,
+      cta: canRecord ? "开始录入" : "查看样本",
+      go: canRecord ? startRecording : () => changeTab("inventory"),
+    },
+    {
+      key: "container",
+      label: "为项目添加容器",
+      desc: "容器用于安排样本盒的库位。",
+      done: containerCount > 0,
+      cta: "添加容器",
+      go: () => changeTab("warehouse"),
+    },
+  ];
+  const onboardingDone = onboardingSteps.filter((step) => step.done).length;
+  const showOnboarding =
+    !onboardingHidden &&
+    onboardingDone < onboardingSteps.length &&
+    (view.state.boxes.length < 2 || members.length < 2);
   const daysLeft = Math.ceil((team.expires - Date.now()) / 86400000);
   const remainingDays = Math.max(0, daysLeft);
   const subscriptionMessage = editable
@@ -872,6 +975,56 @@ function Workspace({ user, initialTeam }) {
                       </div>
                     ))}
                   </div>
+                  {showOnboarding && (
+                    <section
+                      className="p-card p-onboarding"
+                      aria-labelledby="p-onboarding-title"
+                    >
+                      <div className="p-section-heading">
+                        <h2 id="p-onboarding-title">开始使用</h2>
+                        <div className="p-onboarding-actions">
+                          <span className="p-muted p-small">
+                            已完成 {onboardingDone} / {onboardingSteps.length}
+                          </span>
+                          <button
+                            className="p-link"
+                            onClick={() => {
+                              dismissOnboardingFor(team.id);
+                              setOnboardingHidden(true);
+                            }}
+                          >
+                            不再显示
+                          </button>
+                        </div>
+                      </div>
+                      <ol className="p-steps">
+                        {onboardingSteps.map((step, index) => (
+                          <li
+                            key={step.key}
+                            className={`p-step ${step.done ? "is-done" : ""}`}
+                          >
+                            <span className="p-step-mark" aria-hidden="true">
+                              {step.done ? <Check size={13} /> : index + 1}
+                            </span>
+                            <strong>{step.label}</strong>
+                            <small>{step.desc}</small>
+                            {step.done ? (
+                              <span className="p-tag p-tag-success p-step-tag">
+                                已完成
+                              </span>
+                            ) : (
+                              <button
+                                className="p-link p-step-link"
+                                onClick={step.go}
+                              >
+                                {step.cta}
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
                   <div className="p-overview-grid">
                     <section className="p-card">
                       <div className="p-section-heading">
@@ -1020,6 +1173,15 @@ function Workspace({ user, initialTeam }) {
                     <span>{subscriptionMessage}</span>
                   </div>
                   <section className="p-card">
+                    <div className="p-plan-row">
+                      <div>
+                        <h2>当前套餐</h2>
+                        <p className="p-page-desc">
+                          {plan.features.join(" · ")}
+                        </p>
+                      </div>
+                      <span className="p-tag p-tag-info">{plan.name}</span>
+                    </div>
                     <dl className="p-dl">
                       <div>
                         <dt>到期时间</dt>
@@ -1068,6 +1230,38 @@ function Workspace({ user, initialTeam }) {
                   <p className="p-note p-subscription-note">
                     当前由平台运营人工开通与续期：向运营方提供团队编号，确认套餐后由运营方开通。在线收款暂未接入，页面不会自动扣款或续费。
                   </p>
+                  <section className="p-card p-export-card">
+                    <div className="p-section-heading">
+                      <h2>数据与导出</h2>
+                    </div>
+                    <p className="p-page-desc">
+                      导出样本明细或完整团队数据，用于归档与迁移。
+                    </p>
+                    <div className="p-export-actions">
+                      <button
+                        className="p-secondary"
+                        onClick={() => saveCSV(view.state)}
+                      >
+                        <Download size={16} />
+                        导出样本 CSV
+                      </button>
+                      {manage && (
+                        <button
+                          className="p-secondary"
+                          disabled={exporting}
+                          onClick={downloadTeamJson}
+                        >
+                          <Download size={16} />
+                          {exporting ? "正在导出…" : "下载团队数据 JSON"}
+                        </button>
+                      )}
+                    </div>
+                    {exportError && (
+                      <p className="p-error" role="alert">
+                        {exportError}
+                      </p>
+                    )}
+                  </section>
                 </div>
               )}
               {tab === "audit" && (

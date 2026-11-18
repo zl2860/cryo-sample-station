@@ -159,10 +159,16 @@ input {
   flex-direction: column;
   gap: 12px;
 }
-.scan-layout {
+.scan-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.scan-map {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 .scan-page > .empty-scan {
   width: 100%;
@@ -203,11 +209,49 @@ input {
   .scan-page {
     max-width: 1040px;
   }
-  .scan-layout {
+  .scan-body {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+    grid-template-areas:
+      "camera side"
+      "map map";
     gap: 16px;
     align-items: start;
+  }
+  .scan-camera-col {
+    grid-area: camera;
+  }
+  .scan-side-col {
+    grid-area: side;
+  }
+  .scan-map {
+    grid-area: map;
+  }
+  .box-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+    grid-template-areas:
+      "head head"
+      "grid legend"
+      "grid progress";
+    gap: 12px 24px;
+    align-items: center;
+  }
+  .box-map-head {
+    grid-area: head;
+  }
+  .box-map .box-grid-wrap {
+    grid-area: grid;
+  }
+  .box-map .grid-legend {
+    grid-area: legend;
+    margin: 0;
+    align-self: end;
+  }
+  .box-map .box-progress {
+    grid-area: progress;
+    margin: 0;
+    align-self: start;
   }
   .camera {
     height: 360px;
@@ -229,9 +273,6 @@ input {
   }
   .scan-info > div:nth-child(n + 3) {
     border-top: 1px solid var(--a-border);
-  }
-  .scan-side-col .map-toggle {
-    margin-top: 2px;
   }
 }
 
@@ -1001,10 +1042,19 @@ input {
 .input-action input {
   flex: 1;
 }
-.input-action .primary {
+/* 手动输入的箭头提交是次要操作：不与「开启相机」争夺主操作权重。
+   仍保持 48px 触控高度，禁用态沿用全局 button:disabled 的透明度。 */
+.input-action .manual-submit {
   width: 48px;
+  min-width: 48px;
   padding: 0;
   min-height: 48px;
+  flex-shrink: 0;
+  color: var(--a-text);
+}
+.input-action .manual-submit:not(:disabled):hover {
+  border-color: var(--a-primary);
+  color: var(--a-primary);
 }
 
 /* ------------------------------ 盒图折叠 -------------------------------- */
@@ -1040,6 +1090,22 @@ input {
 }
 .map-toggle-chevron.is-open {
   transform: rotate(180deg);
+}
+.map-collapsed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--a-border);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface);
+  font-size: 13px;
+  color: var(--a-text-2);
+}
+.map-collapsed b {
+  color: var(--a-text);
+  font-weight: 600;
 }
 .box-map {
   padding: 14px;
@@ -2719,6 +2785,58 @@ html.app-standalone body {
   .mode-switch button {
     font-size: 12px;
     gap: 4px;
+  }
+}
+
+/* 手机录入页顺序：当前盒行 → 模式 → 取景区（含上传）→ 盒图 → 信息条 →
+   空标签/撤销/手动输入 → 补光与对焦。
+   通过 display:contents 把取景区与侧列的子项提升为 .scan-body 的 flex 项后排序，
+   盒图仍只有一个 BoxGrid 实例。 */
+@media (max-width: 760px) {
+  .scan-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .scan-camera-col,
+  .scan-camera-col > .camera-panel,
+  .scan-side-col {
+    display: contents;
+  }
+  .scan-body .input-modes {
+    order: 1;
+  }
+  .scan-body .camera {
+    order: 2;
+  }
+  .scan-body .camera-tools {
+    order: 3;
+    margin-top: 0;
+  }
+  .scan-body .camera-hint {
+    order: 4;
+    margin: 0 2px;
+  }
+  .scan-body .ocr-note {
+    order: 5;
+  }
+  .scan-body .scan-map {
+    order: 6;
+  }
+  .scan-body .scan-info {
+    order: 7;
+  }
+  .scan-body .scan-action-row {
+    order: 8;
+  }
+  .scan-body .manual-form {
+    order: 9;
+  }
+  .scan-body .device-more {
+    order: 10;
+  }
+  .scan-map .box-map {
+    padding: 12px;
   }
 }
 

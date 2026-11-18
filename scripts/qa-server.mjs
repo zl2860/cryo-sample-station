@@ -21,6 +21,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = path.join(root, ".data", "warehouse-preview");
 const target = path.join(root, ".data", "qa");
 const PASSWORD = "CryoKeep-QA-2026";
+const OPERATOR_TOKEN =
+  process.env.OPERATOR_TOKEN || "CryoKeep-Operator-2026";
 
 function passwordHash() {
   const salt = randomBytes(16).toString("hex");
@@ -58,6 +60,7 @@ const env = {
   ...process.env,
   SAAS_MODE: "1",
   DATA_DIR: target,
+  OPERATOR_TOKEN,
   HOST: "127.0.0.1",
   PORT: port,
 };
@@ -65,6 +68,7 @@ for (const key of ["PUBLIC_ORIGIN", "TLS_CERT", "TLS_KEY", "TEAM_TOKEN"])
   delete env[key];
 
 console.log(`QA 账号：warehouse@cryokeep.example / ${PASSWORD}`);
+console.log(`运营后台：http://127.0.0.1:${port}/platform 令牌 ${OPERATOR_TOKEN}`);
 console.log(`QA 服务：http://127.0.0.1:${port}`);
 
 const server = spawn(process.execPath, [path.join(root, "server", "index.mjs")], {
