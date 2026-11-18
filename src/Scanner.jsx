@@ -1,0 +1,605 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Camera,
+  ScanLine,
+  Flashlight,
+  ImagePlus,
+  X,
+  LoaderCircle,
+  Focus,
+  LockKeyhole,
+} from "lucide-react";
+import { BrowserMultiFormatReader } from "@zxing/browser";
+import { BarcodeFormat, DecodeHintType } from "@zxing/library";
+import { request } from "./store";
+import { ScanGate } from "../shared/scan-gate.mjs";
+import { TextRecognition } from "../shared/text-recognition.mjs";
+import { CameraControls } from "../shared/camera-controls.mjs";
+const hints = new Map([
+  [
+    DecodeHintType.POSSIBLE_FORMATS,
+    [
+      BarcodeFormat.CODE_128,
+      BarcodeFormat.CODE_39,
+      BarcodeFormat.EAN_13,
+      BarcodeFormat.EAN_8,
+      BarcodeFormat.QR_CODE,
+      BarcodeFormat.DATA_MATRIX,
+      BarcodeFormat.ITF,
+      BarcodeFormat.CODABAR,
+      BarcodeFormat.UPC_A,
+      BarcodeFormat.UPC_E,
+    ],
+  ],
+]);
+export function signalSuccess(sound = true) {
+  navigator.vibrate?.(65);
+  if (sound)
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const oscillator = ctx.createOscillator(),
+        gain = ctx.createGain();
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.frequency.value = 1100;
+      gain.gain.value = 0.06;
+      oscillator.start();
+      oscillator.stop(ctx.currentTime + 0.09);
+      oscillator.onended = () => ctx.close();
+    } catch {}
+}
+export default function Scanner({
+  mode,
+  disabled,
+  onDetected,
+  onRecognized,
+  ocr,
+  onError,
+  auto,
+  actions,
+  manualAction,
+  contextKey,
+}) {
+  const video = useRef(null),
+    stream = useRef(null),
+    reader = useRef(null),
+    canvas = useRef(document.createElement("canvas")),
+    file = useRef(null),
+    callbacks = useRef({}),
+    textRecognition = useRef(new TextRecognition()),
+    barcodeGate = useRef(new ScanGate()),
+    textRunner = useRef(null);
+  const cameraControls = useRef(null);
+  callbacks.current = {
+    onDetected,
+    onRecognized,
+    onError,
+    disabled,
+    mode,
+    auto,
+    ocr,
+    contextKey,
+  };
+  const [active, setActive] = useState(false),
+    [ready, setReady] = useState(false),
+    [busy, setBusy] = useState(false),
+    [focus, setFocus] = useState({}),
+    [error, setError] = useState(""),
+    [textFeedback, setTextFeedback] = useState(null);
+  useLayoutEffect(() => {
+    textRecognition.current.setContext(
+      !disabled && mode === "handwriting" && ocr
+        ? `${contextKey}:${active}:${ready}`
+        : null,
+    );
+    return () => textRecognition.current.setContext(null);
+  }, [disabled, mode, ocr, contextKey, active, ready]);
+  const getCanvas = (crop = true) => {
+    const v = video.current,
+      c = canvas.current;
+    if (!v?.videoWidth) throw new Error("请先打开摄像头");
+    const scale = Math.max(
+        v.clientWidth / v.videoWidth,
+        v.clientHeight / v.videoHeight,
+      ),
+      visibleW = v.clientWidth / scale,
+      visibleH = v.clientHeight / scale;
+    // Match the tall phone reticle and the wider desktop reticle exactly.
+    const portrait = window.matchMedia("(max-width: 720px)").matches;
+    const region = portrait
+      ? { x: 0.12, y: 0.16, w: 0.76, h: 0.68 }
+      : { x: 0.1, y: 0.28, w: 0.8, h: 0.44 };
+    const sw = visibleW * (crop ? region.w : 1),
+      sh = visibleH * (crop ? region.h : 1),
+      sx = (v.videoWidth - visibleW) / 2 + (crop ? visibleW * region.x : 0),
+      sy = (v.videoHeight - visibleH) / 2 + (crop ? visibleH * region.y : 0);
+    const width = Math.round(Math.min(1280, sw)),
+      height = Math.round((sh * width) / sw);
+    if (c.width !== width) c.width = width;
+    if (c.height !== height) c.height = height;
+    c.getContext("2d", { willReadFrequently: true }).drawImage(
+      v,
+      sx,
+      sy,
+      sw,
+      sh,
+      0,
+      0,
+      width,
+      height,
+    );
+    return c;
+  };
+  useEffect(() => {
+    if (!active) return;
+    let alive = true,
+      frame,
+      videoFrame,
+      detector,
+      wakeLock;
+    const gate = new ScanGate();
+    barcodeGate.current = gate;
+    const run = async () => {
+      try {
+        if (!window.isSecureContext)
+          throw new Error(
+            "摄像头需要 HTTPS 地址，请使用安全连接；也可拍照上传或手动输入。",
+          );
+        if (!navigator.mediaDevices?.getUserMedia)
+          throw new Error("当前浏览器不能打开摄像头，可拍照上传或手动输入。");
+        const media = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30 },
+          },
+          audio: false,
+        });
+        if (!alive) {
+          media.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream.current = media;
+        video.current.srcObject = media;
+        await video.current.play();
+        if (!alive) return;
+        const track = media.getVideoTracks()[0];
+        cameraControls.current = new CameraControls(track, (value) => {
+          if (alive) setFocus(value);
+        });
+        cameraControls.current.initialize();
+        setReady(true);
+        setError("");
+        navigator.wakeLock
+          ?.request("screen")
+          .then((lock) => {
+            if (alive) wakeLock = lock;
+            else lock.release();
+          })
+          .catch(() => {});
+        try {
+          if ("BarcodeDetector" in window) {
+            const supported =
+              await window.BarcodeDetector.getSupportedFormats();
+            const formats = [
+              "code_128",
+              "code_39",
+              "ean_13",
+              "ean_8",
+              "qr_code",
+              "data_matrix",
+              "itf",
+              "codabar",
+              "upc_a",
+              "upc_e",
+            ].filter((f) => supported.includes(f));
+            if (formats.length)
+              detector = new window.BarcodeDetector({ formats });
+          }
+        } catch {
+          detector = undefined;
+        }
+        reader.current = new BrowserMultiFormatReader(hints);
+        const tick = async () => {
+          if (!alive) return;
+          const started = performance.now();
+          if (
+            !callbacks.current.disabled &&
+            callbacks.current.mode === "barcode"
+          ) {
+            let code = "";
+            const destination = callbacks.current.contextKey;
+            try {
+              const crop = getCanvas();
+              if (detector)
+                code = (await detector.detect(crop))[0]?.rawValue || "";
+              else code = reader.current.decodeFromCanvas(crop).getText();
+            } catch {}
+            if (!alive) return;
+            const decoded = performance.now();
+            const valid =
+              !callbacks.current.disabled &&
+              callbacks.current.mode === "barcode" &&
+              destination === callbacks.current.contextKey;
+            const accepted = valid && gate.observe(code, decoded);
+            if (accepted)
+              callbacks.current.onDetected(code, {
+                engine: detector ? "BarcodeDetector" : "ZXing",
+                decodeMs: Math.round(decoded - started),
+                stabilityMs: accepted.stabilityMs,
+              });
+          }
+          // Budget the whole decode cycle, rather than adding a fixed wait
+          // after every decode. Prefer a genuinely new camera frame.
+          frame = setTimeout(
+            () => {
+              if (!alive) return;
+              if (video.current?.requestVideoFrameCallback)
+                videoFrame = video.current.requestVideoFrameCallback(tick);
+              else tick();
+            },
+            Math.max(0, 60 - (performance.now() - started)),
+          );
+        };
+        tick();
+      } catch (e) {
+        if (alive) {
+          setError(
+            e.name === "NotAllowedError"
+              ? "摄像头权限未开启，请在浏览器中允许相机访问。"
+              : e.name === "NotFoundError"
+                ? "未找到摄像头，可上传照片或手动输入。"
+                : e.message,
+          );
+          setActive(false);
+        }
+      }
+    };
+    run();
+    return () => {
+      alive = false;
+      clearTimeout(frame);
+      video.current?.cancelVideoFrameCallback?.(videoFrame);
+      wakeLock?.release();
+      cameraControls.current?.close();
+      cameraControls.current = null;
+      stream.current?.getTracks().forEach((t) => t.stop());
+      stream.current = null;
+      setReady(false);
+      setFocus({});
+    };
+  }, [active]);
+  useEffect(() => {
+    const stop = () => {
+      if (document.hidden) setActive(false);
+    };
+    document.addEventListener("visibilitychange", stop);
+    return () => document.removeEventListener("visibilitychange", stop);
+  }, []);
+  const captureBlob = () =>
+    new Promise((resolve, reject) => {
+      try {
+        getCanvas().toBlob(resolve, "image/jpeg", 0.9);
+      } catch (error) {
+        error.captureError = true;
+        reject(error);
+      }
+    });
+  const recognize = async (capture, force = false) => {
+    if (callbacks.current.disabled || textRecognition.current.task) return;
+    if (!callbacks.current.ocr) {
+      const text = "文字识别未连接，请在工作设置中连接团队";
+      setTextFeedback({ text, error: true });
+      if (force) callbacks.current.onError(text);
+      return;
+    }
+    setBusy(true);
+    setTextFeedback({ text: "正在识别文字…", busy: true });
+    try {
+      const result = await textRecognition.current.read(
+        capture,
+        (blob, signal) =>
+          request("/api/ocr", {
+            method: "POST",
+            headers: { "Content-Type": blob.type || "image/jpeg" },
+            body: blob,
+            signal,
+          }),
+        { force },
+      );
+      if (result.status === "recognized") {
+        setTextFeedback({ text: "已识别，请核对编号" });
+        callbacks.current.onRecognized(result.lines);
+      } else if (result.status === "empty") {
+        setTextFeedback({ text: "未读到文字，请对准框内并保持清晰" });
+      } else if (result.status === "held") {
+        setTextFeedback({ text: "同一编号，请换下一管；重拍可点拍摄识别" });
+      } else {
+        setTextFeedback(null);
+      }
+    } catch (e) {
+      const retry = active && ready ? "，稍后自动重试" : "，请重拍或检查网络";
+      const text = e.captureError
+        ? e.message
+        : e.name === "AbortError" || e.name === "TimeoutError"
+          ? `识别连接超时${retry}`
+          : e.status
+            ? e.message
+            : `文字识别连接失败${retry}`;
+      setTextFeedback({ text, error: true });
+      if (force) callbacks.current.onError(text);
+      return "error";
+    } finally {
+      setBusy(false);
+    }
+  };
+  textRunner.current = () => recognize(captureBlob);
+  useEffect(() => {
+    if (!active || !ready || disabled || mode !== "handwriting" || !ocr) return;
+    let alive = true,
+      timer;
+    const tick = async () => {
+      const started = performance.now();
+      const result = await textRunner.current();
+      if (alive)
+        timer = setTimeout(
+          tick,
+          result === "error"
+            ? 3000
+            : Math.max(80, 500 - (performance.now() - started)),
+        );
+    };
+    timer = setTimeout(tick, 60);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [active, ready, disabled, mode, ocr, contextKey]);
+  const uploaded = async (e) => {
+    const input = e.target,
+      photo = input.files?.[0];
+    input.value = "";
+    if (!photo) return;
+    if (textRecognition.current.task) {
+      onError("上一张照片仍在处理，请稍后重新选择");
+      return;
+    }
+    const readPhoto = async () => {
+      try {
+        const bitmap = await createImageBitmap(photo);
+        const c = document.createElement("canvas");
+        const ratio = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+        c.width = Math.round(bitmap.width * ratio);
+        c.height = Math.round(bitmap.height * ratio);
+        c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+        bitmap.close();
+        return c;
+      } catch {
+        throw Object.assign(
+          new Error("无法读取照片，请重新拍摄或选择 JPG / PNG 图片"),
+          { captureError: true },
+        );
+      }
+    };
+    if (mode === "handwriting") {
+      await recognize(async () => {
+        const c = await readPhoto();
+        return new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.92));
+      }, true);
+      return;
+    }
+    setBusy(true);
+    try {
+      const c = await readPhoto();
+      const code = new BrowserMultiFormatReader(hints)
+        .decodeFromCanvas(c)
+        .getText();
+      onDetected(code);
+    } catch (e) {
+      onError(
+        e.captureError
+          ? e.message
+          : "照片中没有识别到条码，请拍清完整条码或手动输入。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const captureNow = async () => {
+    if (mode === "handwriting") return recognize(captureBlob, true);
+    if (!ready || disabled || busy) return;
+    setBusy(true);
+    try {
+      const code = new BrowserMultiFormatReader(hints)
+        .decodeFromCanvas(getCanvas())
+        .getText();
+      const now = performance.now();
+      barcodeGate.current.observe(code, now);
+      barcodeGate.current.observe(code, now);
+      callbacks.current.onDetected(code);
+    } catch {
+      onError("未读到完整条码，请保持清晰后重拍");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className={`camera ${active ? "is-active" : ""}`}>
+        <video ref={video} playsInline muted aria-label="摄像头预览" />
+        <div className="camera-tag">
+          <span className={ready ? "live-dot" : ""} />
+          {ready ? "摄像头已开启" : "相机待机"}
+          <span className="camera-mode">
+            {mode === "barcode" ? "BARCODE" : "TEXT OCR"}
+          </span>
+        </div>
+        {!active && (
+          <div className="camera-idle">
+            <div className="camera-symbol">
+              <ScanLine size={34} />
+            </div>
+            <h3>将单管标签对准识别框</h3>
+            <p>
+              {error ||
+                (mode === "handwriting"
+                  ? "对准框内编号，自动识别后确认"
+                  : "条码自动识别 · 文字请切换「手写 / 文字」")}
+            </p>
+            <button
+              className="camera-start"
+              onClick={() => setActive(true)}
+              disabled={disabled}
+            >
+              <Camera size={17} />
+              开启摄像头
+            </button>
+          </div>
+        )}
+        <div className="scan-reticle">
+          <i />
+          <i />
+          <i />
+          <i />
+          {active && mode === "barcode" && <div className="scan-beam" />}
+        </div>
+        {active && (
+          <div className="camera-bottom">
+            <span>
+              {mode === "barcode"
+                ? "仅识别条码 · 文字请切换上方模式"
+                : "文字自动识别 · 确认后入格"}
+            </span>
+            <button
+              className="icon-btn on-dark"
+              aria-label="关闭摄像头"
+              onClick={() => setActive(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+        {mode === "handwriting" && (active || textFeedback) && (
+          <div
+            className={`text-feedback ${textFeedback?.error || !ocr ? "has-error" : ""}`}
+            role="status"
+          >
+            {textFeedback?.busy && ocr && (
+              <LoaderCircle size={14} className="spin" />
+            )}
+            {!ocr
+              ? "文字识别未连接，请在工作设置中连接团队"
+              : disabled
+                ? "识别已暂停"
+                : textFeedback?.text || "将单个编号放在框内，自动识别"}
+          </div>
+        )}
+        {busy && (!active || mode === "barcode") && (
+          <div className="camera-processing">
+            <LoaderCircle className="spin" />
+            正在识别标签…
+          </div>
+        )}
+      </div>
+      {actions}
+      <div className="camera-tools">
+        <button
+          className="capture capture-primary"
+          onClick={() => (active ? captureNow() : setActive(true))}
+          disabled={
+            disabled ||
+            busy ||
+            (active && !ready) ||
+            (ready && mode === "handwriting" && !ocr)
+          }
+        >
+          {busy ? (
+            <LoaderCircle size={21} className="spin" />
+          ) : (
+            <Camera size={21} />
+          )}
+          <span>
+            {busy
+              ? "识别中"
+              : !active
+                ? "开启相机"
+                : !ready
+                  ? "开启中…"
+                  : "拍摄识别"}
+          </span>
+        </button>
+        <button
+          className="upload-primary"
+          onClick={() => {
+            setActive(false);
+            file.current.click();
+          }}
+          disabled={disabled || busy}
+        >
+          <ImagePlus size={21} />
+          上传图片
+        </button>
+      </div>
+      <div className="camera-utilities">
+        {manualAction}
+        <span className="microcopy">
+          {mode === "handwriting"
+            ? "自动识别 · 确认入格"
+            : auto
+              ? "连续扫码 · 自动入格"
+              : "扫码后确认入格"}
+        </span>
+        <button
+          aria-label="补光灯"
+          title={focus.canTorch ? "切换补光灯" : "设备不支持补光灯"}
+          disabled={!focus.canTorch || !ready || focus.busy}
+          className={focus.torch ? "torch-on" : ""}
+          onClick={() => cameraControls.current?.toggleTorch()}
+        >
+          <Flashlight size={17} />
+          补光
+        </button>
+      </div>
+      <div className={`camera-focus ${focus.locked ? "is-locked" : ""}`}>
+        <button
+          className="focus-toggle"
+          disabled={!ready || focus.busy || (!focus.canLock && !focus.manual)}
+          aria-pressed={!!focus.locked}
+          onClick={() =>
+            focus.manual
+              ? cameraControls.current?.unlock()
+              : cameraControls.current?.lock()
+          }
+        >
+          {focus.busy ? (
+            <LoaderCircle size={16} className="spin" />
+          ) : focus.locked ? (
+            <LockKeyhole size={16} />
+          ) : (
+            <Focus size={16} />
+          )}
+          {focus.manual ? "恢复自动对焦" : "锁定焦点"}
+        </button>
+        <span role="status">
+          {error ||
+            focus.error ||
+            (!ready
+              ? "先开启相机，标签清晰后可锁焦"
+              : focus.locked
+                ? "焦点已锁定 · 保持同一距离过管"
+                : focus.canLock
+                  ? "标签清晰后锁焦，减少来回对焦"
+                  : "设备未开放锁焦 · 请保持固定距离")}
+        </span>
+      </div>
+      <input
+        ref={file}
+        type="file"
+        accept="image/*"
+        onChange={uploaded}
+        hidden
+      />
+    </>
+  );
+}
