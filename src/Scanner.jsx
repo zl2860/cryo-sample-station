@@ -8,6 +8,8 @@ import {
   LoaderCircle,
   Focus,
   LockKeyhole,
+  SlidersHorizontal,
+  ChevronDown,
 } from "lucide-react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
@@ -56,8 +58,6 @@ export default function Scanner({
   ocr,
   onError,
   auto,
-  actions,
-  manualAction,
   contextKey,
 }) {
   const video = useRef(null),
@@ -83,6 +83,7 @@ export default function Scanner({
   const [active, setActive] = useState(false),
     [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false),
+    [more, setMore] = useState(false),
     [focus, setFocus] = useState({}),
     [error, setError] = useState(""),
     [textFeedback, setTextFeedback] = useState(null);
@@ -431,29 +432,26 @@ export default function Scanner({
         <div className="camera-tag">
           <span className={ready ? "live-dot" : ""} />
           {ready ? "摄像头已开启" : "相机待机"}
-          <span className="camera-mode">
-            {mode === "barcode" ? "BARCODE" : "TEXT OCR"}
-          </span>
         </div>
         {!active && (
           <div className="camera-idle">
             <div className="camera-symbol">
-              <ScanLine size={34} />
+              <ScanLine size={30} />
             </div>
-            <h3>将单管标签对准识别框</h3>
+            <h3>将标签对准取景框</h3>
             <p>
               {error ||
                 (mode === "handwriting"
-                  ? "对准框内编号，自动识别后确认"
-                  : "条码自动识别 · 文字请切换「手写 / 文字」")}
+                  ? "对准框内编号，识别后核对再确认"
+                  : "条码自动识别，也可切换到「文字」")}
             </p>
             <button
-              className="camera-start"
+              className="camera-start primary"
               onClick={() => setActive(true)}
               disabled={disabled}
             >
               <Camera size={17} />
-              开启摄像头
+              开启相机
             </button>
           </div>
         )}
@@ -462,15 +460,10 @@ export default function Scanner({
           <i />
           <i />
           <i />
-          {active && mode === "barcode" && <div className="scan-beam" />}
         </div>
         {active && (
           <div className="camera-bottom">
-            <span>
-              {mode === "barcode"
-                ? "仅识别条码 · 文字请切换上方模式"
-                : "文字自动识别 · 确认后入格"}
-            </span>
+            <span>保持标签完整入框，避免反光</span>
             <button
               className="icon-btn on-dark"
               aria-label="关闭摄像头"
@@ -502,96 +495,111 @@ export default function Scanner({
           </div>
         )}
       </div>
-      {actions}
-      <div className="camera-tools">
+      <div className={`camera-tools ${active ? "is-live" : "is-idle"}`}>
+        {active && (
+          <button
+            className="capture primary"
+            onClick={() => captureNow()}
+            disabled={
+              disabled ||
+              busy ||
+              !ready ||
+              (ready && mode === "handwriting" && !ocr)
+            }
+          >
+            {busy ? (
+              <LoaderCircle size={19} className="spin" />
+            ) : (
+              <Camera size={19} />
+            )}
+            <span>{busy ? "识别中…" : "拍摄识别"}</span>
+          </button>
+        )}
         <button
-          className="capture capture-primary"
-          onClick={() => (active ? captureNow() : setActive(true))}
-          disabled={
-            disabled ||
-            busy ||
-            (active && !ready) ||
-            (ready && mode === "handwriting" && !ocr)
-          }
-        >
-          {busy ? (
-            <LoaderCircle size={21} className="spin" />
-          ) : (
-            <Camera size={21} />
-          )}
-          <span>
-            {busy
-              ? "识别中"
-              : !active
-                ? "开启相机"
-                : !ready
-                  ? "开启中…"
-                  : "拍摄识别"}
-          </span>
-        </button>
-        <button
-          className="upload-primary"
+          className="upload secondary"
           onClick={() => {
             setActive(false);
             file.current.click();
           }}
           disabled={disabled || busy}
         >
-          <ImagePlus size={21} />
+          <ImagePlus size={18} />
           上传图片
         </button>
       </div>
-      <div className="camera-utilities">
-        {manualAction}
-        <span className="microcopy">
-          {mode === "handwriting"
-            ? "自动识别 · 确认入格"
-            : auto
-              ? "连续扫码 · 自动入格"
-              : "扫码后确认入格"}
-        </span>
+      <p className="camera-hint">
+        {mode === "handwriting"
+          ? "识别后核对编号，确认入格"
+          : auto
+            ? "连续扫码，识别后自动入格"
+            : "识别后确认入格"}
+      </p>
+      <div className="device-more">
         <button
-          aria-label="补光灯"
-          title={focus.canTorch ? "切换补光灯" : "设备不支持补光灯"}
-          disabled={!focus.canTorch || !ready || focus.busy}
-          className={focus.torch ? "torch-on" : ""}
-          onClick={() => cameraControls.current?.toggleTorch()}
+          className="device-toggle"
+          aria-expanded={more}
+          onClick={() => setMore((open) => !open)}
         >
-          <Flashlight size={17} />
-          补光
+          <SlidersHorizontal size={16} />
+          补光与对焦
+          {focus.torch && <span className="device-badge">补光已开</span>}
+          {focus.locked && <span className="device-badge">已锁焦</span>}
+          <ChevronDown
+            size={16}
+            className={`device-toggle-chevron ${more ? "is-open" : ""}`}
+          />
         </button>
-      </div>
-      <div className={`camera-focus ${focus.locked ? "is-locked" : ""}`}>
-        <button
-          className="focus-toggle"
-          disabled={!ready || focus.busy || (!focus.canLock && !focus.manual)}
-          aria-pressed={!!focus.locked}
-          onClick={() =>
-            focus.manual
-              ? cameraControls.current?.unlock()
-              : cameraControls.current?.lock()
-          }
-        >
-          {focus.busy ? (
-            <LoaderCircle size={16} className="spin" />
-          ) : focus.locked ? (
-            <LockKeyhole size={16} />
-          ) : (
-            <Focus size={16} />
-          )}
-          {focus.manual ? "恢复自动对焦" : "锁定焦点"}
-        </button>
-        <span role="status">
-          {error ||
-            focus.error ||
-            (!ready
-              ? "先开启相机，标签清晰后可锁焦"
-              : focus.locked
-                ? "焦点已锁定 · 保持同一距离过管"
-                : focus.canLock
-                  ? "标签清晰后锁焦，减少来回对焦"
-                  : "设备未开放锁焦 · 请保持固定距离")}
-        </span>
+        {more && (
+          <div className="device-panel">
+            <div className="device-row">
+              <button
+                className={`device-button ${focus.torch ? "is-on" : ""}`}
+                aria-label="补光灯"
+                title={focus.canTorch ? "切换补光灯" : "设备不支持补光灯"}
+                disabled={!focus.canTorch || !ready || focus.busy}
+                onClick={() => cameraControls.current?.toggleTorch()}
+              >
+                <Flashlight size={16} />
+                {focus.torch ? "关闭补光" : "开启补光"}
+              </button>
+              <span className="microcopy">
+                {focus.canTorch ? "暗处可开启补光" : "当前设备不支持补光"}
+              </span>
+            </div>
+            <div className={`device-row ${focus.locked ? "is-on" : ""}`}>
+              <button
+                className="device-button"
+                disabled={!ready || focus.busy || (!focus.canLock && !focus.manual)}
+                aria-pressed={!!focus.locked}
+                onClick={() =>
+                  focus.manual
+                    ? cameraControls.current?.unlock()
+                    : cameraControls.current?.lock()
+                }
+              >
+                {focus.busy ? (
+                  <LoaderCircle size={16} className="spin" />
+                ) : focus.locked ? (
+                  <LockKeyhole size={16} />
+                ) : (
+                  <Focus size={16} />
+                )}
+                {focus.manual ? "恢复自动对焦" : "锁定焦点"}
+              </button>
+              <span className="microcopy" role="status">
+                {error ||
+                  focus.error ||
+                  (!ready
+                    ? "开启相机后可锁焦"
+                    : focus.locked
+                      ? "焦点已锁定，保持同一距离过管"
+                      : focus.canLock
+                        ? "标签清晰后锁焦，减少反复对焦"
+                        : "当前设备未开放锁焦")}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
       <input
         ref={file}

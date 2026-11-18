@@ -1,4 +1,4 @@
-import React, { useEffect, useState, lazy, Suspense } from "react";
+import React, { useEffect, useRef, useState, lazy, Suspense } from "react";
 import {
   Snowflake,
   LayoutDashboard,
@@ -8,14 +8,16 @@ import {
   ScanLine,
   LogOut,
   ArrowRight,
+  ArrowLeft,
   Search,
   Download,
   RefreshCw,
-  ShieldCheck,
   History,
   Plus,
   Building2,
   Cuboid,
+  Menu,
+  Copy,
 } from "lucide-react";
 import App from "./App";
 import {
@@ -46,6 +48,13 @@ const statuses = {
   consumed: "已耗尽",
   destroyed: "已销毁",
 };
+const statusTone = {
+  registered: "warning",
+  stored: "success",
+  checked_out: "info",
+  consumed: "neutral",
+  destroyed: "danger",
+};
 const transitions = {
   registered: ["stored", "destroyed"],
   stored: ["checked_out", "consumed", "destroyed"],
@@ -53,7 +62,91 @@ const transitions = {
   consumed: [],
   destroyed: [],
 };
-const date = (value) => new Date(value).toLocaleString("zh-CN");
+const operationLabels = {
+  CREATE_BOX: "创建样本盒",
+  ADD_SAMPLE: "录入样本",
+  EDIT_SAMPLE: "修订编号",
+  UNDO_LAST: "撤销录入",
+  SET_LOCATION: "登记位置",
+  SET_INVENTORY: "库存流转",
+  CREATE_PROJECT: "创建项目",
+  UPDATE_PROJECT: "修改项目",
+  ASSIGN_BOXES_PROJECT: "归集样本盒",
+  CREATE_CONTAINER: "创建容器",
+  UPDATE_CONTAINER: "修改容器",
+  ARCHIVE_CONTAINER: "停用容器",
+  PACK_BOXES: "安放样本盒",
+  UNPACK_BOXES: "移出样本盒",
+};
+const accountActionLabels = {
+  CREATE_TEAM: "创建团队",
+  INVITE: "邀请成员",
+  JOIN: "加入团队",
+  MEMBER_ROLE: "变更成员权限",
+  SUBSCRIPTION: "更新订阅",
+};
+const roleHints =
+  "权限说明：录入员维护自己设备创建的样本盒；库存管理员可管理整队库存；管理员可管理成员；只读成员只能查看与导出。";
+const TEAM_KEY = "cryokeep-team";
+const pad2 = (n) => String(n).padStart(2, "0");
+const date = (value) => {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const readStoredTeam = () => {
+  try {
+    return localStorage.getItem(TEAM_KEY) || sessionStorage.getItem(TEAM_KEY);
+  } catch {
+    try {
+      return sessionStorage.getItem(TEAM_KEY);
+    } catch {
+      return null;
+    }
+  }
+};
+const storeTeam = (id) => {
+  try {
+    localStorage.setItem(TEAM_KEY, id);
+  } catch {
+    /* 存储不可用时仅本次会话有效 */
+  }
+  try {
+    sessionStorage.removeItem(TEAM_KEY);
+  } catch {
+    /* ignore */
+  }
+};
+const clearStoredTeam = () => {
+  try {
+    localStorage.removeItem(TEAM_KEY);
+  } catch {
+    /* ignore */
+  }
+  try {
+    sessionStorage.removeItem(TEAM_KEY);
+  } catch {
+    /* ignore */
+  }
+};
+const tagClass = (status) =>
+  `p-tag p-tag-${statusTone[status] || "neutral"}`;
+const describeOperation = (op, state) => {
+  const data = op.data || {};
+  const nameOf = (list, id) => (list || []).find((x) => x.id === id)?.name;
+  if (data.sampleId) {
+    const sample = (state.samples || []).find((s) => s.id === data.sampleId);
+    return sample ? sample.code || "空标签待核对" : data.sampleId;
+  }
+  if (data.boxId) return nameOf(state.boxes, data.boxId) || data.boxId;
+  if (data.name) return data.name;
+  if (data.projectId)
+    return nameOf(state.projects, data.projectId) || data.projectId;
+  if (data.containerId)
+    return nameOf(state.containers, data.containerId) || data.containerId;
+  if (Array.isArray(data.boxIds)) return `${data.boxIds.length} 盒`;
+  return data.id || "—";
+};
 async function api(route, data, method = "POST", teamId) {
   const res = await fetch(route, {
     method,
@@ -81,12 +174,13 @@ function Field({ label, children }) {
     </label>
   );
 }
-function Empty({ title, children }) {
+function Empty({ title, children, action }) {
   return (
     <div className="p-empty">
-      <Archive size={32} />
+      <Archive size={20} />
       <h3>{title}</h3>
-      <p>{children}</p>
+      {children && <p>{children}</p>}
+      {action && <div className="p-empty-action">{action}</div>}
     </div>
   );
 }
@@ -121,18 +215,20 @@ export default function Portal() {
   }, []);
   if (error)
     return (
-      <div className="portal p-auth">
+      <div className="portal p-fatal">
         <h1>暂时无法连接服务</h1>
-        <p role="alert">{error}</p>
-        <button onClick={() => location.reload()}>重新连接</button>
+        <p className="p-error" role="alert">
+          {error}
+        </p>
+        <button className="p-primary" onClick={() => location.reload()}>
+          重新连接
+        </button>
       </div>
     );
-  if (!boot) return <div className="portal p-loading">正在连接 CryoKeep…</div>;
+  if (!boot) return <div className="portal p-loading">正在连接…</div>;
   if (boot.legacy) return <App />;
   if (boot.guest) return <Auth onSuccess={setBoot} />;
-  const selected = boot.teams.find(
-    (t) => t.id === sessionStorage.getItem("cryokeep-team"),
-  );
+  const selected = boot.teams.find((t) => t.id === readStoredTeam());
   if (!selected) return <TeamPicker account={boot} />;
   return <Workspace user={boot.user} initialTeam={selected} />;
 }
@@ -160,85 +256,94 @@ function Auth({ onSuccess }) {
   }
   return (
     <div className="portal p-auth">
-      <div className="p-auth-story">
+      <aside className="p-auth-brand">
         <div className="p-brand">
-          <Snowflake /> CryoKeep <span>团队版</span>
+          <Snowflake size={22} />
+          <strong>冻存助手</strong>
+          <span className="p-brand-en">CryoKeep</span>
         </div>
-        <div>
-          <p className="p-eyebrow">让每一管样本，都有迹可循</p>
-          <h1>
-            分布式录入。
-            <br />
-            统一管理样本。
-          </h1>
-          <p>
-            从现场扫码到样本入库，为团队建立一个清晰、可追溯的样本工作空间。
+        <div className="p-auth-intro">
+          <h1>冻存样本管理平台</h1>
+          <ul className="p-facts">
+            <li>
+              <ScanLine size={18} />
+              <span>
+                <strong>扫码录入</strong>
+                <small>手机扫码或语音录入样本编号</small>
+              </span>
+            </li>
+            <li>
+              <History size={18} />
+              <span>
+                <strong>库存追溯</strong>
+                <small>每管样本可查位置与流转记录</small>
+              </span>
+            </li>
+            <li>
+              <Cuboid size={18} />
+              <span>
+                <strong>项目仓库</strong>
+                <small>按项目归集样本盒并规划容器</small>
+              </span>
+            </li>
+          </ul>
+        </div>
+        <p className="p-service">
+          <span className="p-dot online" aria-hidden="true" />
+          服务运行正常
+        </p>
+      </aside>
+      <main className="p-auth-panel">
+        <div className="p-auth-card">
+          <h2>{register ? "注册" : "登录"}</h2>
+          <p className="p-auth-lead">
+            {register
+              ? "创建团队后获得 14 天试用，含 5 个成员名额。"
+              : "使用团队账户登录，进入团队空间。"}
           </p>
-          <div className="p-auth-points">
-            <span>
-              <ShieldCheck /> 团队数据独立
-            </span>
-            <span>
-              <Users /> 多人协作录入
-            </span>
-            <span>
-              <History /> 库存流转留痕
-            </span>
-          </div>
-        </div>
-        <small>CRYOKEEP · SAMPLE WORKSPACE</small>
-      </div>
-      <div className="p-auth-form">
-        <p className="p-eyebrow">欢迎使用冻存助手</p>
-        <h2>{register ? "创建你的账户" : "登录工作空间"}</h2>
-        <p className="p-muted">
-          {register
-            ? "创建团队可获得 14 天试用，包含 5 个成员名额。"
-            : "登录后继续管理团队的样本与库存。"}
-        </p>
-        <form onSubmit={submit}>
-          {register && (
-            <Field label="你的姓名">
-              <input name="name" required maxLength={40} autoComplete="name" />
+          <form onSubmit={submit}>
+            {register && (
+              <Field label="姓名">
+                <input name="name" required maxLength={40} autoComplete="name" />
+              </Field>
+            )}
+            <Field label="邮箱">
+              <input name="email" type="email" required autoComplete="email" />
             </Field>
-          )}
-          <Field label="邮箱">
-            <input name="email" type="email" required autoComplete="email" />
-          </Field>
-          <Field label="密码">
-            <input
-              name="password"
-              type="password"
-              minLength={12}
-              maxLength={128}
-              required
-              autoComplete={register ? "new-password" : "current-password"}
-              placeholder="至少 12 位"
-            />
-          </Field>
-          {error && (
-            <p className="p-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="p-primary" disabled={busy}>
-            {busy ? "正在处理…" : register ? "创建账户" : "登录"}
-            <ArrowRight size={17} />
+            <Field label="密码">
+              <input
+                name="password"
+                type="password"
+                minLength={12}
+                maxLength={128}
+                required
+                autoComplete={register ? "new-password" : "current-password"}
+                placeholder="至少 12 位"
+              />
+            </Field>
+            {error && (
+              <p className="p-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="p-primary p-block" disabled={busy}>
+              {busy ? "正在处理…" : register ? "创建账户" : "登录"}
+            </button>
+          </form>
+          <button
+            className="p-link p-auth-switch"
+            onClick={() => {
+              setRegister(!register);
+              setError("");
+            }}
+          >
+            {register ? "已有账户？返回登录" : "还没有账户？注册"}
           </button>
-        </form>
-        <button
-          className="p-text"
-          onClick={() => {
-            setRegister(!register);
-            setError("");
-          }}
-        >
-          {register ? "已有账户？返回登录" : "还没有账户？注册"}
-        </button>
-        <p className="p-muted p-small">
-          测试版暂不支持邮箱验证、自助找回密码或在线付款。
-        </p>
-      </div>
+          <p className="p-note">
+            测试版暂不支持邮箱验证、自助找回密码或在线付款。
+          </p>
+        </div>
+      </main>
     </div>
   );
 }
@@ -246,7 +351,7 @@ function TeamPicker({ account }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const choose = (id) => {
-    sessionStorage.setItem("cryokeep-team", id);
+    storeTeam(id);
     location.reload();
   };
   async function submit(e, join) {
@@ -265,109 +370,149 @@ function TeamPicker({ account }) {
       setBusy(false);
     }
   }
+  async function logout() {
+    try {
+      await api("/api/auth/logout", {});
+    } catch {
+      /* 服务异常时也允许离开当前会话 */
+    }
+    clearStoredTeam();
+    location.reload();
+  }
   return (
     <div className="portal p-picker">
-      <div className="p-brand">
-        <Snowflake /> CryoKeep
-      </div>
-      <div className="p-picker-heading">
-        <div>
-          <p className="p-eyebrow">你好，{account.user.name}</p>
-          <h1>选择团队工作空间</h1>
-          <p className="p-muted">每个团队独立管理成员、样本和订阅。</p>
+      <header className="p-picker-top">
+        <div className="p-brand">
+          <Snowflake size={20} />
+          <strong>冻存助手</strong>
+          <span className="p-brand-en">CryoKeep</span>
         </div>
-        <button
-          onClick={async () => {
-            await api("/api/auth/logout", {});
-            sessionStorage.removeItem("cryokeep-team");
-            location.reload();
-          }}
-        >
-          退出账户
-        </button>
-      </div>
-      {error && (
-        <p className="p-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="p-team-list">
-        {account.teams.map((t) => (
-          <button
-            className="p-card p-team"
-            key={t.id}
-            onClick={() => choose(t.id)}
-          >
-            <Building2 />
-            <span>
-              <strong>{t.name}</strong>
-              <small>{roles[t.role]}</small>
-            </span>
-            <ArrowRight />
+        <div className="p-picker-account">
+          <span className="p-picker-who">
+            {account.user.name}
+            <span className="p-muted"> · {account.user.email}</span>
+          </span>
+          <button className="p-link" onClick={logout}>
+            退出账户
           </button>
-        ))}
-      </div>
-      <div className="p-two">
-        <form className="p-card" onSubmit={(e) => submit(e, false)}>
-          <h2>创建团队</h2>
-          <p className="p-muted">14 天试用 · 5 个成员名额</p>
-          <Field label="团队名称">
-            <input
-              name="name"
-              required
-              maxLength={80}
-              placeholder="例如：分子生物学实验室"
-            />
-          </Field>
-          <button className="p-primary" disabled={busy}>
-            <Plus size={16} /> 创建工作空间
-          </button>
-        </form>
-        <form className="p-card" onSubmit={(e) => submit(e, true)}>
-          <h2>加入已有团队</h2>
-          <p className="p-muted">
-            使用管理员为 {account.user.email} 生成的邀请码。
+        </div>
+      </header>
+      <main className="p-picker-main">
+        <h1>选择团队</h1>
+        <p className="p-page-desc">当前账户 {account.user.email}</p>
+        {error && (
+          <p className="p-error" role="alert">
+            {error}
           </p>
-          <Field label="邀请码">
-            <input name="invitation" required autoComplete="off" />
-          </Field>
-          <button className="p-secondary" disabled={busy}>
-            加入团队 <ArrowRight size={16} />
-          </button>
-        </form>
-      </div>
+        )}
+        <div className="p-team-table">
+          <div className="p-team-head" aria-hidden="true">
+            <span>团队</span>
+            <span>角色</span>
+            <span />
+          </div>
+          {account.teams.length ? (
+            account.teams.map((t) => (
+              <button className="p-team" key={t.id} onClick={() => choose(t.id)}>
+                <span className="p-team-name">
+                  <Building2 size={16} />
+                  <strong>{t.name}</strong>
+                </span>
+                <span className="p-team-role">{roles[t.role]}</span>
+                <span className="p-team-enter">
+                  进入
+                  <ArrowRight size={14} />
+                </span>
+              </button>
+            ))
+          ) : (
+            <p className="p-team-empty">还没有加入团队。可在下方创建团队，或使用邀请码加入。</p>
+          )}
+        </div>
+        <div className="p-divider" />
+        <div className="p-two p-picker-actions">
+          <form className="p-card" onSubmit={(e) => submit(e, false)}>
+            <h2>创建团队</h2>
+            <p className="p-page-desc">14 天试用，含 5 个成员名额。</p>
+            <Field label="团队名称">
+              <input
+                name="name"
+                required
+                maxLength={80}
+                placeholder="例如：分子生物学实验室"
+              />
+            </Field>
+            <button className="p-secondary p-block" disabled={busy}>
+              创建团队
+            </button>
+          </form>
+          <form className="p-card" onSubmit={(e) => submit(e, true)}>
+            <h2>使用邀请码加入</h2>
+            <p className="p-page-desc">
+              邀请码由团队管理员生成，有效期 3 天。
+            </p>
+            <Field label="邀请码">
+              <input name="invitation" required autoComplete="off" />
+            </Field>
+            <button className="p-secondary p-block" disabled={busy}>
+              加入团队
+            </button>
+          </form>
+        </div>
+      </main>
     </div>
   );
 }
 function Workspace({ user, initialTeam }) {
   const [team, setTeam] = useState(initialTeam),
     [tab, setTab] = useState("overview"),
+    [returnTab, setReturnTab] = useState("overview"),
+    [navOpen, setNavOpen] = useState(false),
     [members, setMembers] = useState([]),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
-    [audit, setAudit] = useState(null);
+    [audit, setAudit] = useState(null),
+    [auditTab, setAuditTab] = useState("operations"),
+    [invFilter, setInvFilter] = useState("all"),
+    [copied, setCopied] = useState(false);
   const view = useStore();
+  const autoRecorded = useRef(false);
   const editable =
     ["trial", "active"].includes(team.status) && team.expires > Date.now();
   const manage = ["owner", "admin"].includes(team.role),
     inventory = manage || team.role === "manager";
+  const canRecord = editable && team.role !== "viewer";
   async function refreshTeam() {
     const result = await api("/api/team", undefined, "GET", team.id);
     setTeam(result.team);
     setMembers(result.members);
     configureWorkspace({ user, team: result.team });
   }
+  async function loadAudit() {
+    try {
+      setAudit(await api("/api/audit", undefined, "GET", team.id));
+    } catch (e) {
+      setError(e.message);
+    }
+  }
   useEffect(() => {
     activeUserId = user.id;
     configureWorkspace({ user, team: initialTeam });
     initialize();
     refreshTeam().catch((e) => setError(e.message));
+    if (manage) loadAudit();
     const timer = setInterval(
       () => refreshTeam().catch((e) => setError(e.message)),
       15000,
     );
     return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (autoRecorded.current) return;
+    autoRecorded.current = true;
+    if (typeof window === "undefined" || !canRecord) return;
+    if (window.matchMedia("(max-width: 760px)").matches) setTab("record");
   }, []);
   async function action(fn) {
     setBusy(true);
@@ -393,7 +538,7 @@ function Workspace({ user, initialTeam }) {
         resumeWorkspace();
         throw e;
       }
-      sessionStorage.removeItem("cryokeep-team");
+      clearStoredTeam();
       location.reload();
     });
   }
@@ -416,59 +561,177 @@ function Workspace({ user, initialTeam }) {
     });
   }
   const nav = [
-    ["overview", LayoutDashboard, "工作台"],
+    ["overview", LayoutDashboard, "概览"],
     ["inventory", Archive, "样本库存"],
-    ["warehouse", Cuboid, "项目仓库 · 3D"],
+    ["warehouse", Cuboid, "项目仓库"],
     ["members", Users, "团队成员"],
-    ["subscription", CreditCard, "订阅与用量"],
     ...(manage ? [["audit", History, "操作记录"]] : []),
-    ...(team.role !== "viewer" && editable
-      ? [["record", ScanLine, "扫码录入"]]
-      : []),
+    ["subscription", CreditCard, "订阅与用量"],
   ];
-  const changeTab = (t) => {
+  const currentLabel = nav.find((n) => n[0] === tab)?.[2] || "概览";
+  function changeTab(t) {
     setTab(t);
     setError("");
     setNotice("");
-    if (t === "audit")
-      action(async () =>
-        setAudit(await api("/api/audit", undefined, "GET", team.id)),
-      );
-  };
+    setNavOpen(false);
+    if ((t === "audit" || t === "overview") && manage) loadAudit();
+  }
+  function startRecording() {
+    setReturnTab(tab === "record" ? "overview" : tab);
+    setError("");
+    setNotice("");
+    setTab("record");
+    setNavOpen(false);
+  }
+  function backFromRecording() {
+    setTab(returnTab);
+    setError("");
+    setNotice("");
+  }
   const stored = view.state.samples.filter(
     (s) => s.inventoryStatus === "stored",
   ).length;
+  const pending = view.state.samples.filter(
+    (s) => (s.inventoryStatus || "registered") === "registered",
+  ).length;
+  const blanks = view.state.samples.filter((s) => !s.code).length;
+  const unassignedBoxes = view.state.boxes.filter((b) => !b.projectId).length;
+  const connection =
+    view.status === "online"
+      ? { text: "已连接", online: true }
+      : view.outbox.length
+        ? { text: `${view.outbox.length} 条待同步`, online: false }
+        : { text: "连接待确认", online: false };
+  const daysLeft = Math.ceil((team.expires - Date.now()) / 86400000);
+  const remainingDays = Math.max(0, daysLeft);
+  const subscriptionMessage = editable
+    ? `${team.status === "trial" ? "试用期" : "订阅有效期"}至 ${date(team.expires)}（剩余 ${remainingDays} 天）`
+    : "服务已暂停，数据仍可查看和导出";
+  const subscriptionLabel =
+    team.status === "trial"
+      ? "试用中"
+      : team.status === "active"
+        ? "已开通"
+        : "已暂停";
+  const subscriptionTone =
+    team.status === "trial"
+      ? "warning"
+      : team.status === "active"
+        ? "success"
+        : "danger";
+  const subscriptionTodo = !editable
+    ? {
+        key: "expiry",
+        label: "服务已暂停",
+        count: "",
+        action: "查看",
+        go: () => changeTab("subscription"),
+      }
+    : {
+        key: "expiry",
+        label: team.status === "trial" ? "试用期剩余" : "订阅剩余",
+        count: `${remainingDays} 天`,
+        action: "查看",
+        go: () => changeTab("subscription"),
+      };
+  const todos = [
+    pending > 0 && {
+      key: "pending",
+      label: "待入库",
+      count: `${pending} 管`,
+      action: "去处理",
+      go: () => {
+        setInvFilter("registered");
+        changeTab("inventory");
+      },
+    },
+    blanks > 0 && {
+      key: "blank",
+      label: "空标签",
+      count: `${blanks} 管`,
+      action: "去处理",
+      go: () => {
+        setInvFilter("blank");
+        changeTab("inventory");
+      },
+    },
+    unassignedBoxes > 0 && {
+      key: "project",
+      label: "未归入项目",
+      count: `${unassignedBoxes} 盒`,
+      action: "去处理",
+      go: () => changeTab("warehouse"),
+    },
+    subscriptionTodo,
+    view.outbox.length > 0 && {
+      key: "sync",
+      label: "待同步录入",
+      count: `${view.outbox.length} 条`,
+      action: "去处理",
+      go: () =>
+        action(async () => {
+          await sync();
+          await refreshTeam();
+        }),
+    },
+  ].filter(Boolean);
+  const pageDesc = {
+    overview: `共 ${view.state.samples.length} 管，待入库 ${pending} 管`,
+    inventory: "搜索编号或盒名，按状态与项目筛选",
+    warehouse: "按项目归集样本盒，规划容器与安放位置",
+    members: `共 ${members.length} 人，可用名额 ${Math.max(0, team.seats - members.length)} 人`,
+    audit: "样本操作与管理记录，按时间倒序",
+    subscription: "服务状态、到期时间与用量",
+  }[tab];
   if (tab === "record")
     return (
-      <div className="team-record-app">
-        <div className="portal p-app-switch">
-          <button onClick={() => changeTab("overview")}>← 返回团队管理</button>
-          <span>
+      <div className="p-focus-wrap">
+        <header className="p-focus-bar">
+          <button className="p-focus-back" onClick={backFromRecording}>
+            <ArrowLeft size={16} />
+            返回团队管理
+          </button>
+          <span className="p-focus-context">
             {team.name} · {user.name}
           </span>
+          <span className="p-focus-sync">
+            <span
+              className={`p-dot ${connection.online ? "online" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="p-sync-text">{connection.text}</span>
+          </span>
+        </header>
+        <div className="p-focus-body">
+          <App embedded />
         </div>
-        <App />
       </div>
     );
   return (
-    <div
-      className={`portal p-workspace ${tab === "record" ? "p-recording" : ""}`}
-    >
+    <div className={`portal p-workspace ${navOpen ? "p-nav-open" : ""}`}>
+      <button
+        className="p-nav-backdrop"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={() => setNavOpen(false)}
+      />
       <aside className="p-sidebar">
-        <a className="p-brand" href="/" aria-label="CryoKeep 首页">
-          <Snowflake /> CryoKeep
+        <a className="p-brand" href="/" aria-label="冻存助手首页">
+          <Snowflake size={20} />
+          <strong>冻存助手</strong>
+          <span className="p-brand-en">CryoKeep</span>
         </a>
         <div className="p-current-team">
-          <div className="p-team-icon">
-            <Building2 size={20} />
-          </div>
-          <div>
+          <span className="p-team-icon">
+            <Building2 size={16} />
+          </span>
+          <span className="p-current-team-text">
             <strong>{team.name}</strong>
             <small>
               {roles[team.role]} ·{" "}
               {team.status === "trial" ? "试用团队" : "团队空间"}
             </small>
-          </div>
+          </span>
         </div>
         <nav aria-label="团队管理">
           {nav.map(([key, Icon, label]) => (
@@ -477,24 +740,26 @@ function Workspace({ user, initialTeam }) {
               className={tab === key ? "active" : ""}
               onClick={() => changeTab(key)}
             >
-              <Icon size={19} />
-              {label}
-              {key === "record" && <ArrowRight size={15} />}
+              <Icon size={18} />
+              <span>{label}</span>
             </button>
           ))}
         </nav>
         <div className="p-sidebar-bottom">
-          <div className="p-avatar">{user.name.slice(0, 1)}</div>
-          <div>
+          <span className="p-avatar" aria-hidden="true">
+            {user.name.slice(0, 1)}
+          </span>
+          <span className="p-sidebar-user">
             <strong>{user.name}</strong>
             <small>{user.email}</small>
-          </div>
+          </span>
           <button
+            className="p-icon-btn"
             aria-label="退出账户"
             title="退出账户"
             onClick={() => leave(true)}
           >
-            <LogOut size={18} />
+            <LogOut size={16} />
           </button>
         </div>
         <button className="p-switch" onClick={() => leave(false)}>
@@ -503,23 +768,32 @@ function Workspace({ user, initialTeam }) {
       </aside>
       <div className="p-content">
         <header className="p-topbar">
-          <span>
-            团队空间{" "}
-            <span className="p-muted">
-              / {nav.find((n) => n[0] === tab)?.[2]}
-            </span>
-          </span>
-          <div>
-            <span
-              className={`p-dot ${view.status === "online" ? "online" : ""}`}
-            />
-            {view.status === "online"
-              ? "已连接"
-              : view.outbox.length
-                ? `${view.outbox.length} 条待同步`
-                : "连接待确认"}
+          <div className="p-topbar-left">
             <button
+              className="p-menu"
+              aria-label="菜单"
+              title="菜单"
+              onClick={() => setNavOpen(true)}
+            >
+              <Menu size={18} />
+            </button>
+            <span className="p-crumb">
+              <span className="p-crumb-prefix">团队空间 / </span>
+              {currentLabel}
+            </span>
+          </div>
+          <div className="p-topbar-right">
+            <span className="p-sync" title={connection.text}>
+              <span
+                className={`p-dot ${connection.online ? "online" : ""}`}
+                aria-hidden="true"
+              />
+              <span className="p-sync-text">{connection.text}</span>
+            </span>
+            <button
+              className="p-icon-btn"
               aria-label="刷新数据"
+              title="刷新数据"
               onClick={() =>
                 action(async () => {
                   await sync();
@@ -529,282 +803,141 @@ function Workspace({ user, initialTeam }) {
             >
               <RefreshCw size={16} />
             </button>
+            {canRecord && (
+              <button className="p-primary p-topbar-primary" onClick={startRecording}>
+                <ScanLine size={16} />
+                开始录入
+              </button>
+            )}
           </div>
         </header>
-        {!editable && (
-          <p className="p-banner">
-            订阅已到期或暂停：仍可查看及导出已有数据，续期后恢复录入和管理。
-          </p>
-        )}
-        {error && (
-          <p className="p-error" role="alert">
-            {error}
-          </p>
-        )}
-        {view.error && (
-          <p className="p-error" role="alert">
-            {view.error}
-            {view.status === "auth" && (
-              <button onClick={() => location.reload()}>重新验证账户</button>
-            )}
-          </p>
-        )}
-        {notice && (
-          <p className="p-success" role="status">
-            {notice}
-          </p>
-        )}
-        {tab === "record" ? (
-          <>
-            <div className="p-recorder-note">
-              当前团队：{team.name} · 录入后自动同步到团队库存
-            </div>
-            <App />
-          </>
-        ) : (
-          <main className="p-main">
-            <div className="p-page-heading">
-              <div>
-                <p className="p-eyebrow">CRYOKEEP WORKSPACE</p>
-                <h1>{nav.find((n) => n[0] === tab)?.[2]}</h1>
-                <p className="p-muted">
-                  {
-                    {
-                      overview: "从采集到入库，掌握团队每一管样本的去向。",
-                      inventory: "查询样本位置，管理入库、领用与归还。",
-                      warehouse: "归集项目样本盒，自定义容器，并按顺序安放。",
-                      members: "邀请协作者，并为每位成员分配合适的权限。",
-                      subscription: "查看团队的服务状态和成员用量。",
-                      audit: "查看最近 100 条样本操作与 100 条团队管理记录。",
-                    }[tab]
-                  }
-                </p>
-              </div>
-              {["overview", "inventory"].includes(tab) && (
-                <button
-                  className="p-secondary"
-                  disabled={!view.ready}
-                  onClick={() => saveCSV(view.state)}
-                >
-                  <Download size={16} /> 导出样本
+        <main className="p-main">
+          {!editable && (
+            <p className="p-banner">
+              订阅已到期或暂停：当前只能查看与导出数据，续期后恢复录入与管理。
+            </p>
+          )}
+          {error && (
+            <p className="p-error" role="alert">
+              {error}
+            </p>
+          )}
+          {view.error && (
+            <p className="p-error" role="alert">
+              {view.error}
+              {view.status === "auth" && (
+                <button className="p-link" onClick={() => location.reload()}>
+                  重新验证账户
                 </button>
               )}
+            </p>
+          )}
+          {notice && (
+            <p className="p-success" role="status">
+              {notice}
+            </p>
+          )}
+          <div className="p-page-head">
+            <div>
+              <h1>{currentLabel}</h1>
+              {pageDesc && <p className="p-page-desc">{pageDesc}</p>}
             </div>
-            {!view.ready ? (
-              <p>正在加载团队数据…</p>
-            ) : (
-              <>
-                {tab === "overview" && (
-                  <>
-                    <div className="p-metrics">
-                      {[
-                        [
-                          "样本总数",
-                          view.state.samples.length,
-                          "已提交及本机待同步记录",
-                        ],
-                        ["在库样本", stored, "已验收入库"],
-                        ["样本盒", view.state.boxes.length, "团队全部样本盒"],
-                        [
-                          "团队成员",
-                          members.length,
-                          `可用名额 ${team.seats} 人`,
-                        ],
-                      ].map(([label, n, desc]) => (
-                        <div className="p-card p-metric" key={label}>
-                          <span>{label}</span>
-                          <strong>{n.toLocaleString()}</strong>
-                          <small>{desc}</small>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="p-two p-overview-grid">
-                      <section className="p-card">
-                        <div className="p-section-heading">
-                          <h2>库存状态</h2>
-                          <button onClick={() => changeTab("inventory")}>
-                            查看库存 <ArrowRight size={16} />
-                          </button>
-                        </div>
-                        {Object.entries(statuses).map(([key, label]) => {
-                          const n = view.state.samples.filter(
-                            (s) => (s.inventoryStatus || "registered") === key,
-                          ).length;
-                          return (
-                            <div className="p-status-row" key={key}>
-                              <span>{label}</span>
-                              <div>
-                                <i
-                                  style={{
-                                    width: `${view.state.samples.length ? (n / view.state.samples.length) * 100 : 0}%`,
-                                  }}
-                                />
-                              </div>
-                              <strong>{n}</strong>
-                            </div>
-                          );
-                        })}
-                      </section>
-                      <section className="p-card p-next">
-                        <span className="p-icon-large">
-                          <ScanLine size={28} />
-                        </span>
-                        <h2>
-                          {view.state.boxes.length
-                            ? "继续团队的采集工作"
-                            : "从第一盒样本开始"}
-                        </h2>
-                        <p>
-                          在手机或电脑上创建样本盒，扫描编号。录入记录进入待入库列表，验收后再确认入库。
-                        </p>
-                        {editable && team.role !== "viewer" && (
-                          <button
-                            className="p-primary"
-                            onClick={() => changeTab("record")}
-                          >
-                            开始录入 <ArrowRight size={17} />
-                          </button>
-                        )}
-                      </section>
-                    </div>
+            {["overview", "inventory"].includes(tab) && (
+              <button
+                className="p-secondary"
+                disabled={!view.ready}
+                onClick={() => saveCSV(view.state)}
+              >
+                <Download size={16} />
+                导出 CSV
+              </button>
+            )}
+          </div>
+          {!view.ready ? (
+            <p className="p-muted">正在加载团队数据…</p>
+          ) : (
+            <>
+              {tab === "overview" && (
+                <>
+                  <div className="p-metrics">
+                    {[
+                      ["样本总数", view.state.samples.length],
+                      ["待入库", pending],
+                      ["在库", stored],
+                      ["样本盒", view.state.boxes.length],
+                    ].map(([label, n]) => (
+                      <div className="p-card p-metric" key={label}>
+                        <span>{label}</span>
+                        <strong>{n.toLocaleString("zh-CN")}</strong>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="p-overview-grid">
                     <section className="p-card">
                       <div className="p-section-heading">
-                        <h2>最近录入</h2>
-                        <span className="p-muted">最近 6 管</span>
+                        <h2>待处理</h2>
                       </div>
-                      {view.state.samples.length ? (
-                        <SampleTable
-                          state={view.state}
-                          samples={view.state.samples.slice(-6).reverse()}
-                        />
+                      {todos.length ? (
+                        <div className="p-todos">
+                          {todos.map((todo) => (
+                            <div className="p-todo" key={todo.key}>
+                              <span className="p-todo-label">{todo.label}</span>
+                              {todo.count && (
+                                <span className="p-todo-count">{todo.count}</span>
+                              )}
+                              <button className="p-link" onClick={todo.go}>
+                                {todo.action || "去处理"}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       ) : (
-                        <Empty title="团队还没有样本">
-                          创建一个样本盒，开始第一次录入。
-                        </Empty>
+                        <div className="p-todo-empty">
+                          <strong>暂无待处理事项</strong>
+                          <p className="p-muted p-small">
+                            样本库存、项目归集与订阅状态均正常。
+                          </p>
+                        </div>
                       )}
                     </section>
-                  </>
-                )}
-                {tab === "inventory" && (
-                  <Inventory
-                    state={view.state}
-                    allowed={inventory && editable}
-                    editable={editable && team.role !== "viewer"}
-                    userId={user.id}
-                    busy={busy}
-                    operate={operate}
-                  />
-                )}
-                {tab === "warehouse" && (
-                  <Suspense fallback={<p>正在载入三维仓库…</p>}>
-                    <Warehouse
-                      state={view.state}
-                      user={user}
-                      team={team}
-                      members={members}
-                      editable={editable}
-                      busy={busy}
-                      operate={operate}
-                    />
-                  </Suspense>
-                )}
-                {tab === "members" && (
-                  <Members
-                    members={members}
-                    user={user}
-                    team={team}
-                    manage={manage && editable}
-                    busy={busy}
-                    action={action}
-                    refresh={refreshTeam}
-                  />
-                )}
-                {tab === "subscription" && (
-                  <section className="p-card p-subscription">
-                    <span className="p-tag">
-                      {team.status === "trial"
-                        ? "团队试用"
-                        : team.status === "active"
-                          ? "团队订阅"
-                          : "服务暂停"}
-                    </span>
-                    <h2>{editable ? "团队服务已启用" : "当前为只读模式"}</h2>
-                    <p className="p-muted">到期时间：{date(team.expires)}</p>
-                    <div className="p-plan-line">
-                      <span>成员用量</span>
-                      <strong>
-                        {members.length} / {team.seats} 人
-                      </strong>
-                    </div>
-                    <div className="p-plan-line">
-                      <span>样本记录</span>
-                      <strong>{view.state.samples.length} 管</strong>
-                    </div>
-                    <div className="p-plan-line">
-                      <span>已录样本盒</span>
-                      <strong>{view.state.boxes.length} 盒</strong>
-                    </div>
-                    <p>
-                      当前采用人工开通和续期。请向平台运营方提供下方团队编号，确认套餐和付款后由运营方开通。
-                    </p>
-                    <Field label="团队编号">
-                      <input
-                        readOnly
-                        value={team.id}
-                        onFocus={(e) => e.target.select()}
-                      />
-                    </Field>
-                    <p className="p-muted p-small">
-                      在线收款暂未接入；页面不会执行扣款或自动续费。试用期间请使用测试数据。
-                    </p>
-                  </section>
-                )}
-                {tab === "audit" && (
-                  <section className="p-card">
-                    {!audit ? (
-                      <p>正在加载操作记录…</p>
-                    ) : (
-                      <>
-                        <h2>样本与库存操作</h2>
-                        {audit.operations.length ? (
+                    <section className="p-card">
+                      <div className="p-section-heading">
+                        <h2>{manage ? "最近操作" : "最近录入"}</h2>
+                        <button
+                          className="p-link"
+                          onClick={() =>
+                            changeTab(manage ? "audit" : "inventory")
+                          }
+                        >
+                          查看全部
+                        </button>
+                      </div>
+                      {manage ? (
+                        !audit ? (
+                          <p className="p-muted">正在加载操作记录…</p>
+                        ) : audit.operations.length ? (
                           <div className="p-table-wrap">
-                            <table>
+                            <table className="p-table-fluid">
                               <thead>
                                 <tr>
-                                  <th>服务器接收时间</th>
+                                  <th>时间</th>
                                   <th>操作人</th>
                                   <th>操作</th>
-                                  <th>样本 / 盒子</th>
+                                  <th className="p-col-sm">对象</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {audit.operations.map((op) => (
+                                {audit.operations.slice(0, 8).map((op) => (
                                   <tr key={op.id}>
-                                    <td>{date(op.receivedAt)}</td>
+                                    <td className="p-nowrap p-muted">
+                                      {date(op.receivedAt)}
+                                    </td>
                                     <td>{op.operator}</td>
                                     <td>
-                                      {{
-                                        CREATE_BOX: "创建盒子",
-                                        ADD_SAMPLE: "录入样本",
-                                        EDIT_SAMPLE: "修订编号",
-                                        UNDO_LAST: "撤销录入",
-                                        SET_LOCATION: "登记位置",
-                                        SET_INVENTORY: "库存流转",
-                                        CREATE_PROJECT: "创建项目",
-                                        UPDATE_PROJECT: "修改项目",
-                                        ASSIGN_BOXES_PROJECT: "归集样本盒",
-                                        CREATE_CONTAINER: "创建容器",
-                                        UPDATE_CONTAINER: "修改容器",
-                                        ARCHIVE_CONTAINER: "停用容器",
-                                        PACK_BOXES: "安放样本盒",
-                                        UNPACK_BOXES: "移出样本盒",
-                                      }[op.type] || op.type}
+                                      {operationLabels[op.type] || op.type}
                                     </td>
-                                    <td>
-                                      {op.data.sampleId ||
-                                        op.data.boxId ||
-                                        op.data.name ||
-                                        op.data.id}
+                                    <td className="p-cell-ellipsis p-col-sm">
+                                      {describeOperation(op, view.state)}
                                     </td>
                                   </tr>
                                 ))}
@@ -812,87 +945,298 @@ function Workspace({ user, initialTeam }) {
                             </table>
                           </div>
                         ) : (
-                          <p className="p-muted">暂无样本操作记录。</p>
-                        )}
-                        <h2>团队管理</h2>
-                        {audit.account.map((row) => (
-                          <div className="p-audit-row" key={row.id}>
-                            <time>{date(row.at)}</time>
-                            <strong>{row.actor_name || "平台运营"}</strong>
-                            <span>
-                              {{
-                                CREATE_TEAM: "创建团队",
-                                INVITE: "邀请成员",
-                                JOIN: "加入团队",
-                                MEMBER_ROLE: "变更成员权限",
-                                SUBSCRIPTION: "更新订阅",
-                              }[row.action] || row.action}{" "}
-                              · {row.detail}
-                            </span>
-                          </div>
-                        ))}
-                      </>
-                    )}
+                          <Empty
+                            title="暂无操作记录"
+                            action={
+                              canRecord ? (
+                                <button
+                                  className="p-secondary"
+                                  onClick={startRecording}
+                                >
+                                  开始录入
+                                </button>
+                              ) : null
+                            }
+                          >
+                            完成一次录入或库存变更后，记录会显示在这里。
+                          </Empty>
+                        )
+                      ) : view.state.samples.length ? (
+                        <SampleTable
+                          state={view.state}
+                          samples={view.state.samples.slice(-8).reverse()}
+                        />
+                      ) : (
+                        <Empty title="团队还没有样本">
+                          创建样本盒并完成录入后，样本会显示在这里。
+                        </Empty>
+                      )}
+                    </section>
+                  </div>
+                </>
+              )}
+              {tab === "inventory" && (
+                <Inventory
+                  state={view.state}
+                  allowed={inventory && editable}
+                  editable={editable && team.role !== "viewer"}
+                  userId={user.id}
+                  busy={busy}
+                  operate={operate}
+                  initialFilter={invFilter}
+                  onStartRecord={canRecord ? startRecording : undefined}
+                />
+              )}
+              {tab === "warehouse" && (
+                <Suspense fallback={<p className="p-muted">正在载入三维仓库…</p>}>
+                  <Warehouse
+                    state={view.state}
+                    user={user}
+                    team={team}
+                    members={members}
+                    editable={editable}
+                    busy={busy}
+                    operate={operate}
+                  />
+                </Suspense>
+              )}
+              {tab === "members" && (
+                <Members
+                  members={members}
+                  user={user}
+                  team={team}
+                  manage={manage && editable}
+                  busy={busy}
+                  action={action}
+                  refresh={refreshTeam}
+                />
+              )}
+              {tab === "subscription" && (
+                <div className="p-subscription">
+                  <div className={`p-status-banner p-status-${subscriptionTone}`}>
+                    <span className={`p-tag p-tag-${subscriptionTone}`}>
+                      {subscriptionLabel}
+                    </span>
+                    <span>{subscriptionMessage}</span>
+                  </div>
+                  <section className="p-card">
+                    <dl className="p-dl">
+                      <div>
+                        <dt>到期时间</dt>
+                        <dd>{date(team.expires)}</dd>
+                      </div>
+                      <div>
+                        <dt>成员用量</dt>
+                        <dd>
+                          {members.length} / {team.seats} 人
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>样本记录</dt>
+                        <dd>{view.state.samples.length} 管</dd>
+                      </div>
+                      <div>
+                        <dt>样本盒</dt>
+                        <dd>{view.state.boxes.length} 盒</dd>
+                      </div>
+                    </dl>
+                    <div className="p-team-id">
+                      <Field label="团队编号">
+                        <input
+                          readOnly
+                          value={team.id}
+                          onFocus={(e) => e.target.select()}
+                        />
+                      </Field>
+                      <button
+                        className="p-secondary"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(team.id);
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 1500);
+                          } catch {
+                            setError("复制失败，请选中团队编号后手动复制。");
+                          }
+                        }}
+                      >
+                        <Copy size={16} />
+                        {copied ? "已复制" : "复制"}
+                      </button>
+                    </div>
                   </section>
-                )}
-              </>
-            )}
-          </main>
-        )}
+                  <p className="p-note p-subscription-note">
+                    当前由平台运营人工开通与续期：向运营方提供团队编号，确认套餐后由运营方开通。在线收款暂未接入，页面不会自动扣款或续费。
+                  </p>
+                </div>
+              )}
+              {tab === "audit" && (
+                <section className="p-card p-audit">
+                  <div className="p-tabs" role="tablist" aria-label="操作记录类型">
+                    <button
+                      role="tab"
+                      aria-selected={auditTab === "operations"}
+                      className={auditTab === "operations" ? "active" : ""}
+                      onClick={() => setAuditTab("operations")}
+                    >
+                      样本操作
+                    </button>
+                    <button
+                      role="tab"
+                      aria-selected={auditTab === "account"}
+                      className={auditTab === "account" ? "active" : ""}
+                      onClick={() => setAuditTab("account")}
+                    >
+                      管理记录
+                    </button>
+                  </div>
+                  {!audit ? (
+                    <p className="p-muted">正在加载操作记录…</p>
+                  ) : auditTab === "operations" ? (
+                    audit.operations.length ? (
+                      <div className="p-table-wrap">
+                        <table className="p-table-fluid">
+                          <thead>
+                            <tr>
+                              <th>时间</th>
+                              <th>操作人</th>
+                              <th>操作</th>
+                              <th className="p-col-sm">对象</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {audit.operations.map((op) => (
+                              <tr key={op.id}>
+                                <td className="p-nowrap p-muted">
+                                  {date(op.receivedAt)}
+                                </td>
+                                <td>{op.operator}</td>
+                                <td>{operationLabels[op.type] || op.type}</td>
+                                <td className="p-cell-ellipsis p-col-sm">
+                                  {describeOperation(op, view.state)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <Empty
+                        title="暂无样本操作记录"
+                        action={
+                          canRecord ? (
+                            <button className="p-secondary" onClick={startRecording}>
+                              开始录入
+                            </button>
+                          ) : null
+                        }
+                      >
+                        完成一次录入或库存变更后，记录会显示在这里。
+                      </Empty>
+                    )
+                  ) : audit.account.length ? (
+                    <div className="p-table-wrap">
+                      <table className="p-table-fluid">
+                        <thead>
+                          <tr>
+                            <th>时间</th>
+                            <th>操作</th>
+                            <th>操作人</th>
+                            <th className="p-col-sm">详情</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {audit.account.map((row) => (
+                            <tr key={row.id}>
+                              <td className="p-nowrap p-muted">
+                                {date(row.at)}
+                              </td>
+                              <td>
+                                {accountActionLabels[row.action] || row.action}
+                              </td>
+                              <td>{row.actor_name || "平台运营"}</td>
+                              <td className="p-cell-ellipsis p-col-sm">{row.detail}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <Empty
+                      title="暂无管理记录"
+                      action={
+                        <button
+                          className="p-secondary"
+                          onClick={() => changeTab("members")}
+                        >
+                          查看成员
+                        </button>
+                      }
+                    >
+                      邀请成员、变更权限或更新订阅后，记录会显示在这里。
+                    </Empty>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </main>
       </div>
     </div>
   );
 }
-function SampleTable({ state, samples, onSelect }) {
+function SampleTable({ state, samples, onSelect, selectedId }) {
   return (
     <div className="p-table-wrap">
-      <table>
+      <table className="p-table-fluid">
         <thead>
           <tr>
             <th>样本编号</th>
             <th>样本盒 / 格位</th>
-            <th>所属项目</th>
-            <th>存储位置</th>
-            <th>库存状态</th>
-            <th>录入人</th>
+            <th className="p-col-sm">项目</th>
+            <th className="p-col-sm">库位</th>
+            <th>状态</th>
+            <th className="p-col-sm">录入人</th>
             {onSelect && <th>操作</th>}
           </tr>
         </thead>
         <tbody>
           {samples.map((s) => {
-            const b = state.boxes.find((b) => b.id === s.boxId);
+            const b = state.boxes.find((x) => x.id === s.boxId);
             return (
-              <tr key={s.id}>
+              <tr
+                key={s.id}
+                className={selectedId === s.id ? "p-row-selected" : undefined}
+              >
                 <td>
                   <strong>{s.code || "空标签待核对"}</strong>
                 </td>
                 <td>
-                  {b?.name}{" "}
+                  {b?.name}
                   <span className="p-muted">
+                    {" "}
                     / {b && slotLabel(s.slot, b.cols)}
                   </span>
                 </td>
-                <td>
+                <td className="p-col-sm">
                   {(state.projects || []).find((p) => p.id === b?.projectId)
                     ?.name || "未分配"}
                 </td>
-                <td>
+                <td className="p-col-sm">
                   {[b?.location.freezer, b?.location.rack, b?.location.shelf]
                     .filter(Boolean)
                     .join(" / ") || "未登记位置"}
                 </td>
                 <td>
-                  <span
-                    className={`p-tag ${s.inventoryStatus === "stored" ? "p-tag-green" : ""}`}
-                  >
+                  <span className={tagClass(s.inventoryStatus || "registered")}>
                     {statuses[s.inventoryStatus || "registered"]}
                   </span>
                 </td>
-                <td>{s.operator}</td>
+                <td className="p-col-sm">{s.operator}</td>
                 {onSelect && (
                   <td>
-                    <button className="p-text" onClick={() => onSelect(s.id)}>
-                      查看 / 管理
+                    <button className="p-link" onClick={() => onSelect(s.id)}>
+                      查看
                     </button>
                   </td>
                 )}
@@ -911,9 +1255,11 @@ function Inventory({
   userId,
   busy,
   operate,
+  initialFilter,
+  onStartRecord,
 }) {
   const [search, setSearch] = useState(""),
-    [filter, setFilter] = useState("all"),
+    [filter, setFilter] = useState(initialFilter || "all"),
     [projectFilter, setProjectFilter] = useState("all"),
     [selected, setSelected] = useState(null),
     [page, setPage] = useState(0);
@@ -923,7 +1269,10 @@ function Inventory({
       (projectFilter === "all" ||
         (state.boxes.find((b) => b.id === s.boxId)?.projectId ||
           "unassigned") === projectFilter) &&
-      (filter === "all" || (s.inventoryStatus || "registered") === filter) &&
+      (filter === "all" ||
+        (filter === "blank"
+          ? !s.code
+          : (s.inventoryStatus || "registered") === filter)) &&
       `${s.code || ""} ${state.boxes.find((b) => b.id === s.boxId)?.name || ""}`
         .normalize("NFKC")
         .toUpperCase()
@@ -937,14 +1286,25 @@ function Inventory({
       (state.projects || []).some(
         (p) => p.id === box?.projectId && p.managerIds.includes(userId),
       ));
+  const detailRef = useRef(null);
+  const filtering = !!query || filter !== "all" || projectFilter !== "all";
+  useEffect(() => {
+    if (selected) detailRef.current?.scrollIntoView({ block: "start" });
+  }, [selected]);
+  const reset = () => {
+    setSearch("");
+    setFilter("all");
+    setProjectFilter("all");
+    setPage(0);
+  };
   return (
     <>
       <div className="p-toolbar">
         <label className="p-search">
-          <Search size={18} />
+          <Search size={16} />
           <input
             aria-label="搜索样本或盒子"
-            placeholder="搜索样本编号或盒子名称"
+            placeholder="搜索样本编号或盒名"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -966,6 +1326,7 @@ function Inventory({
               {label}
             </option>
           ))}
+          <option value="blank">空标签</option>
         </select>
         <select
           aria-label="筛选项目"
@@ -983,51 +1344,36 @@ function Inventory({
             </option>
           ))}
         </select>
-        <span className="p-muted">共 {matches.length} 管</span>
-      </div>
-      <section className="p-card p-inventory-table">
-        {matches.length ? (
-          <>
-            <SampleTable
-              state={state}
-              samples={matches.slice(page * 30, (page + 1) * 30)}
-              onSelect={setSelected}
-            />
-            <div className="p-pagination">
-              <button disabled={!page} onClick={() => setPage(page - 1)}>
-                上一页
-              </button>
-              <span>
-                {page + 1} / {Math.ceil(matches.length / 30)}
-              </span>
-              <button
-                disabled={(page + 1) * 30 >= matches.length}
-                onClick={() => setPage(page + 1)}
-              >
-                下一页
-              </button>
-            </div>
-          </>
-        ) : (
-          <Empty title="没有符合条件的样本">
-            尝试其他编号，或通过扫码录入添加样本。
-          </Empty>
+        <span className="p-result-count">共 {matches.length} 管</span>
+        {filtering && (
+          <button className="p-link" onClick={reset}>
+            清除筛选
+          </button>
         )}
-      </section>
+      </div>
       {sample && (
-        <section className="p-card p-detail" key={sample.id}>
-          <div className="p-section-heading">
+        <section
+        className="p-card p-detail"
+        key={sample.id}
+        ref={detailRef}
+      >
+          <div className="p-detail-head">
             <div>
-              <p className="p-eyebrow">样本详情</p>
-              <h2>{sample.code || "空标签待核对"}</h2>
-              <p className="p-muted">
-                {box?.name} / {box && slotLabel(sample.slot, box.cols)} ·{" "}
-                {statuses[sample.inventoryStatus || "registered"]}
+              <h2>
+                {sample.code || "空标签待核对"}
+                <span className={tagClass(sample.inventoryStatus || "registered")}>
+                  {statuses[sample.inventoryStatus || "registered"]}
+                </span>
+              </h2>
+              <p className="p-page-desc">
+                {box?.name} / {box && slotLabel(sample.slot, box.cols)}
               </p>
             </div>
-            <button onClick={() => setSelected(null)}>关闭详情</button>
+            <button className="p-secondary" onClick={() => setSelected(null)}>
+              关闭
+            </button>
           </div>
-          <div className="p-two">
+          <div className="p-two p-detail-grid">
             <form
               key={`${box.id}-${box.locationVersion || 0}`}
               onSubmit={(e) => {
@@ -1040,7 +1386,7 @@ function Inventory({
               }}
             >
               <h3>整盒存储位置</h3>
-              <p className="p-muted p-small">
+              <p className="p-note">
                 {box.placement
                   ? "此盒已纳入容器管理，请在项目仓库中调整位置。"
                   : "变更将更新本盒全部样本的位置。"}
@@ -1109,7 +1455,7 @@ function Inventory({
                   {allowed ? "样本已结束流转。" : "当前权限仅可查看库存。"}
                 </p>
               )}
-              <h3>流转历史</h3>
+              <h3 className="p-history-title">流转历史</h3>
               {sample.inventoryHistory?.length ? (
                 sample.inventoryHistory
                   .slice()
@@ -1132,28 +1478,87 @@ function Inventory({
           </div>
         </section>
       )}
+      <section className="p-card p-flush">
+        {matches.length ? (
+          <>
+            <SampleTable
+              state={state}
+              samples={matches.slice(page * 30, (page + 1) * 30)}
+              onSelect={setSelected}
+              selectedId={selected}
+            />
+            <div className="p-pagination">
+              <span>
+                第 {page + 1} / {Math.ceil(matches.length / 30) || 1} 页
+              </span>
+              <button
+                className="p-secondary"
+                disabled={!page}
+                onClick={() => setPage(page - 1)}
+              >
+                上一页
+              </button>
+              <button
+                className="p-secondary"
+                disabled={(page + 1) * 30 >= matches.length}
+                onClick={() => setPage(page + 1)}
+              >
+                下一页
+              </button>
+            </div>
+          </>
+        ) : (
+          <Empty
+            title="没有匹配的样本"
+            action={
+              filtering ? (
+                <button className="p-secondary" onClick={reset}>
+                  清除筛选
+                </button>
+              ) : editable && onStartRecord ? (
+                <button className="p-primary" onClick={onStartRecord}>
+                  开始录入
+                </button>
+              ) : null
+            }
+          >
+            {filtering
+              ? "调整搜索或筛选条件后重试。"
+              : "当前团队还没有样本，创建样本盒后开始录入。"}
+          </Empty>
+        )}
+      </section>
+
     </>
   );
 }
 function Members({ members, user, team, manage, busy, action, refresh }) {
   const [invitation, setInvitation] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   return (
     <>
       <section className="p-card">
         <div className="p-section-heading">
-          <h2>团队成员</h2>
-          <span className="p-tag">
-            {members.length} / {team.seats} 人
-          </span>
+          <h2>成员</h2>
+          {manage && (
+            <button
+              className="p-primary"
+              onClick={() => setInviteOpen(!inviteOpen)}
+            >
+              <Plus size={16} />
+              邀请成员
+            </button>
+          )}
         </div>
         <div className="p-table-wrap">
-          <table>
+          <table className="p-table-fluid">
             <thead>
               <tr>
                 <th>成员</th>
-                <th>邮箱</th>
+                <th className="p-col-sm">邮箱</th>
                 <th>角色</th>
-                {manage && <th>管理权限</th>}
+                {manage && <th>操作</th>}
               </tr>
             </thead>
             <tbody>
@@ -1161,9 +1566,11 @@ function Members({ members, user, team, manage, busy, action, refresh }) {
                 <tr key={m.id}>
                   <td>
                     <strong>{m.name}</strong>
-                    {m.id === user.id && "（你）"}
+                    {m.id === user.id && (
+                      <span className="p-muted">（你）</span>
+                    )}
                   </td>
-                  <td>{m.email}</td>
+                  <td className="p-col-sm">{m.email}</td>
                   <td>{roles[m.role]}</td>
                   {manage && (
                     <td>
@@ -1171,6 +1578,7 @@ function Members({ members, user, team, manage, busy, action, refresh }) {
                         m.id !== user.id &&
                         (team.role === "owner" || m.role !== "admin") && (
                           <select
+                            className="p-select-inline"
                             aria-label={`设置 ${m.name} 的角色`}
                             value={m.role}
                             disabled={busy}
@@ -1208,8 +1616,9 @@ function Members({ members, user, team, manage, busy, action, refresh }) {
             </tbody>
           </table>
         </div>
+        <p className="p-note">{roleHints}</p>
       </section>
-      {manage && (
+      {manage && inviteOpen && (
         <form
           className="p-card p-invite"
           onSubmit={(e) => {
@@ -1226,16 +1635,14 @@ function Members({ members, user, team, manage, busy, action, refresh }) {
             });
           }}
         >
-          <h2>邀请新成员</h2>
-          <p className="p-muted">
-            邀请码有效期 3
-            天，仅限指定邮箱。请自行发送给该成员；系统不会自动发送邮件。
-          </p>
+          <div className="p-section-heading">
+            <h2>邀请成员</h2>
+          </div>
           <div className="p-two">
             <Field label="成员邮箱">
               <input name="email" type="email" required />
             </Field>
-            <Field label="分配角色">
+            <Field label="角色">
               <select name="role" defaultValue="recorder">
                 {Object.entries(roles)
                   .filter(
@@ -1251,24 +1658,41 @@ function Members({ members, user, team, manage, busy, action, refresh }) {
               </select>
             </Field>
           </div>
+          <p className="p-note">
+            邀请码有效期 3 天，仅限指定邮箱；请自行发送给该成员。
+          </p>
           <button className="p-primary" disabled={busy}>
             <Plus size={16} />
             生成邀请码
           </button>
           {invitation && (
-            <Field label="新邀请码（请复制后交给受邀成员）">
-              <input
-                readOnly
-                value={invitation}
-                onFocus={(e) => e.target.select()}
-              />
-            </Field>
+            <div className="p-team-id">
+              <Field label="邀请码">
+                <input
+                  readOnly
+                  value={invitation}
+                  onFocus={(e) => e.target.select()}
+                />
+              </Field>
+              <button
+                className="p-secondary"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(invitation);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  } catch {
+                    /* 允许手动选中复制 */
+                  }
+                }}
+              >
+                <Copy size={16} />
+                {copied ? "已复制" : "复制"}
+              </button>
+            </div>
           )}
         </form>
       )}
-      <p className="p-muted p-small">
-        录入员维护自己设备创建的盒子；库存管理员可管理整队库存；管理员还可管理成员；只读成员可查看和导出。
-      </p>
     </>
   );
 }

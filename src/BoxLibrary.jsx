@@ -19,25 +19,27 @@ export default function BoxLibrary({
   onFilter,
   onOpen,
   onNew,
+  heading = false,
 }) {
   const results = searchBoxes(state, search, filter);
   return (
-    <section className="box-library" aria-label="已录盒子">
-      <div className="library-summary">
-        <div>
-          <Box size={21} />
-          <strong>{state.boxes.length}</strong>
-          <span>个盒子</span>
+    <section className="box-library" aria-label="样本盒列表">
+      {heading && (
+        <div className="library-heading">
+          <h2>样本盒</h2>
+          <button className="primary" onClick={onNew}>
+            <Plus size={17} />
+            新建样本盒
+          </button>
         </div>
-        <span>已录 {state.samples.length} 管 · 点盒图查看管号</span>
-      </div>
+      )}
       <div className="list-toolbar">
         <div className="search-field">
-          <Search size={20} />
+          <Search size={18} />
           <input
             type="search"
-            aria-label="模糊查询管号或盒子名称"
-            placeholder="输入部分管号或盒子名称"
+            aria-label="搜索编号或样本盒名称"
+            placeholder="搜索编号或样本盒名称"
             value={search}
             onChange={(event) => onSearch(event.target.value)}
             autoComplete="off"
@@ -46,18 +48,18 @@ export default function BoxLibrary({
           {search && (
             <button
               className="clear-search"
-              aria-label="清空查询"
+              aria-label="清空搜索"
               onClick={() => onSearch("")}
             >
-              <X size={17} />
+              <X size={16} />
             </button>
           )}
         </div>
-        <div className="filter-tabs" aria-label="盒子状态">
+        <div className="filter-tabs" aria-label="样本盒状态">
           {[
             ["all", "全部"],
             ["working", "录入中"],
-            ["complete", "已完成"],
+            ["complete", "已录满"],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -70,111 +72,107 @@ export default function BoxLibrary({
           ))}
         </div>
       </div>
-      <p className="library-search-note" role="status">
+      <p className="library-count" role="status">
         {results.query
-          ? `找到 ${results.boxes.length} 个盒子，${results.matches.length} 个匹配管号`
-          : "支持部分号码查询，不区分字母大小写。"}
+          ? `找到 ${results.boxes.length} 个样本盒，${results.matches.length} 个匹配管号`
+          : `共 ${state.boxes.length} 个样本盒，已录 ${state.samples.length} 管`}
       </p>
       {results.matches.length > 0 && (
-        <div className="sample-search-results" aria-label="匹配管号">
+        <div className="search-results" aria-label="匹配管号">
           {results.matches.map(({ sample, box }) => (
             <button key={sample.id} onClick={() => onOpen(box, sample.slot)}>
-              <span className="search-slot">
+              <span className="slot-chip">
                 {slotLabel(sample.slot, box.cols)}
               </span>
-              <span>
+              <span className="search-result-main">
                 <strong>{sample.code}</strong>
                 <small>{box.name}</small>
               </span>
-              <ChevronRight size={18} />
+              <ChevronRight size={16} />
             </button>
           ))}
         </div>
       )}
-      <div className="box-cards">
+      <div className="box-list">
         {results.boxes.map(({ box, samples, matching }) => {
-          const slots = new Map(samples.map((sample) => [sample.slot, sample]));
-          const matchedSlots = new Set(matching.map((sample) => sample.slot));
+          const total = box.rows * box.cols;
           return (
             <button
-              className="box-card"
+              className="box-row"
               key={box.id}
-              aria-label={`查看盒子 ${box.name}`}
+              aria-label={`打开样本盒 ${box.name}`}
               onClick={() => onOpen(box, matching[0]?.slot)}
             >
-              <div className="box-card-top">
-                <div className="box-icon">
-                  <Box size={22} />
-                </div>
-                <span
-                  className={`pill ${box.completedAt ? "green" : "neutral"}`}
-                >
-                  {box.completedAt ? "已完成" : "录入中"}
+              <span className="box-row-icon">
+                <Box size={18} />
+              </span>
+              <span className="box-row-main">
+                <span className="box-row-title">
+                  <strong>{box.name}</strong>
+                  <span
+                    className={`pill ${box.completedAt ? "green" : "neutral"}`}
+                  >
+                    {box.completedAt ? "已录满" : "录入中"}
+                  </span>
                 </span>
-              </div>
-              <h2>{box.name}</h2>
-              <p>
-                {box.rows} × {box.cols} · {box.operator}
-              </p>
-              <div
-                className="mini-matrix"
-                aria-hidden="true"
-                style={{
-                  gridTemplateColumns: `repeat(${box.cols}, 1fr)`,
-                  "--preview-rows": box.rows,
-                  "--preview-cols": box.cols,
-                }}
-              >
-                {Array.from({ length: box.rows * box.cols }, (_, index) => (
-                  <i
-                    key={index}
-                    className={`${slots.has(index) ? (slots.get(index).code === null ? "blank" : "filled") : ""} ${matchedSlots.has(index) ? "matched" : ""}`}
-                  />
-                ))}
-              </div>
-              <div className="card-bottom">
-                <strong>
-                  {samples.length}
-                  <small> / {box.rows * box.cols} 管</small>
-                </strong>
-                <ChevronRight size={18} />
-              </div>
-              {matching.length > 0 && (
-                <span className="box-match-count">
-                  {matching.length} 个管号匹配
+                <span className="box-row-meta">
+                  {box.rows} × {box.cols} 格 · {box.operator}
+                  {matching.length ? ` · ${matching.length} 个匹配` : ""}
                 </span>
-              )}
-              {box.location.freezer && (
-                <div className="location-small">
-                  <MapPin size={13} />
-                  {Object.values(box.location).filter(Boolean).join(" / ")}
-                </div>
-              )}
+                {box.location.freezer && (
+                  <span className="box-row-location">
+                    <MapPin size={12} />
+                    {Object.values(box.location).filter(Boolean).join(" / ")}
+                  </span>
+                )}
+                <span className="box-row-progress">
+                  <span className="bar-track">
+                    <i
+                      className={box.completedAt ? "is-complete" : ""}
+                      style={{
+                        width: `${total ? (samples.length / total) * 100 : 0}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="box-row-count">
+                    {samples.length} / {total} 管
+                  </span>
+                </span>
+              </span>
+              <ChevronRight size={18} />
             </button>
           );
         })}
       </div>
       {!results.boxes.length && (
-        <div className="library-empty">
-          <PackageCheck size={32} />
+        <div className="empty-state">
+          <PackageCheck size={26} />
           <h2>
             {results.query
-              ? "没有找到匹配的盒子或管号"
+              ? "没有匹配的样本盒"
               : state.boxes.length
-                ? "当前分类下没有盒子"
-                : "还没有建立样本盒"}
+                ? "当前筛选下没有样本盒"
+                : "还没有样本盒"}
           </h2>
           <p>
             {results.query
-              ? "试试更短的一段号码，或切换到「全部」。"
-              : "建立并命名一盒后，这里会显示对应的盒图。"}
+              ? "换一段更短的编号，或切回「全部」筛选。"
+              : "新建样本盒后开始扫码录入，样本盒会显示在这里。"}
           </p>
+          <div className="empty-state-actions">
+            {results.query ? (
+              <button className="secondary" onClick={() => onSearch("")}>
+                清除搜索
+              </button>
+            ) : (
+              <button className="primary" onClick={onNew}>
+                <Plus size={17} />
+                新建样本盒
+              </button>
+            )}
+          </div>
         </div>
       )}
-      <button className="library-new secondary" onClick={onNew}>
-        <Plus size={18} />
-        新建并命名盒子
-      </button>
     </section>
   );
 }

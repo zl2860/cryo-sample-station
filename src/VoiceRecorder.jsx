@@ -13,7 +13,6 @@ import {
   Check,
   Plus,
   Pause,
-  ArrowRight,
   LoaderCircle,
 } from "lucide-react";
 import BoxGrid from "./BoxGrid";
@@ -202,18 +201,11 @@ export default function VoiceRecorder({
     <section className="voice-recorder panel" aria-label="语音录入工作台">
       <div className="voice-heading">
         <div>
-          <span className="voice-eyebrow">VOICE INPUT</span>
-          <h2>{box?.name || "先命名一个样本盒"}</h2>
+          <h2>语音录入</h2>
+          <span className="voice-heading-note">
+            {box ? `${box.rows} × ${box.cols} 格 · 编号确认后入格` : "编号确认后入格"}
+          </span>
         </div>
-        <button className="text-button" onClick={onBoxes}>
-          换盒 <ArrowRight size={15} />
-        </button>
-      </div>
-      <div className="voice-meta">
-        <span>{box ? `${box.rows} × ${box.cols} 格` : "自定义盒子尺寸"}</span>
-        <b>
-          {samples.length} / {box ? box.rows * box.cols : 81} 管已保存
-        </b>
       </div>
       <div className="voice-map-stage" ref={stage}>
         <BoxGrid
@@ -224,12 +216,6 @@ export default function VoiceRecorder({
           onCell={box ? onCell : undefined}
           fit={gridFit}
         />
-        {connector && (
-          <svg className="voice-connector" aria-hidden="true">
-            <path d={connector.path} />
-            <circle cx={connector.x} cy={connector.y} r="3" />
-          </svg>
-        )}
         <div
           ref={bubble}
           className={`voice-bubble ${draft.code ? "has-code" : ""}`}
@@ -325,7 +311,7 @@ export default function VoiceRecorder({
           开始下一盒
         </button>
       ) : !owned ? (
-        <p className="voice-warning">请使用自己创建的盒子录入。</p>
+        <p className="voice-warning">请使用自己创建的样本盒录入。</p>
       ) : (
         <div className="voice-controls">
           <button
@@ -374,11 +360,9 @@ export default function VoiceRecorder({
         </p>
       )}
       <div className={`voice-speed-note ${draft.micActive ? "is-live" : ""}`}>
-        <span className="tiny-dot" />
-        {draft.micActive ? "连续收音已就绪" : "连续语音录入"}
-        <span>编号显示正确即可确认</span>
+        {draft.micActive ? "正在连续收音" : "尚未开始收音"}
+        <span>编号显示正确后点「确认」入格</span>
       </div>
-      <p className="voice-footnote">确认即保存并跳格 · 语音模式使用画面提示</p>
       {last && !full && (
         <p className="voice-last">
           <Check size={14} />

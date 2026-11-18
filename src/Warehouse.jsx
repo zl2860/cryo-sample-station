@@ -49,6 +49,7 @@ export default function Warehouse({
     [projectEditor, setProjectEditor] = useState(null),
     [designer, setDesigner] = useState(null),
     [assign, setAssign] = useState([]),
+    [assignOpen, setAssignOpen] = useState(false),
     [assignSource, setAssignSource] = useState("unassigned"),
     [queue, setQueue] = useState([]),
     [order, setOrder] = useState("row"),
@@ -121,7 +122,7 @@ export default function Warehouse({
         order,
         start,
       );
-      if (!placements.length) throw new Error("请先选择需要安放的盒子");
+      if (!placements.length) throw new Error("请先选择需要安放的样本盒");
       setPreview({
         containerId: container.id,
         version: container.version,
@@ -142,11 +143,12 @@ export default function Warehouse({
           p.expectedBoxVersion,
       ));
   const totalCapacity = ownContainers.reduce((n, c) => n + capacity(c), 0);
+  const openDesigner = () => setDesigner({ projectId: project.id });
   return (
     <div className="warehouse">
       <div className="w-projectbar">
-        <div>
-          <FolderOpen size={19} />
+        <div className="w-project-select">
+          <FolderOpen size={18} aria-hidden="true" />
           <select
             aria-label="当前项目"
             value={project?.id || ""}
@@ -154,6 +156,8 @@ export default function Warehouse({
               setProjectId(e.target.value);
               setContainerId("");
               setAssign([]);
+              setAssignOpen(false);
+              setDesigner(null);
               reset();
             }}
           >
@@ -165,10 +169,11 @@ export default function Warehouse({
             ))}
           </select>
         </div>
-        <div>
+        <div className="w-projectbar-actions">
           {globalManager && editable && (
             <>
               <button
+                type="button"
                 className="p-secondary"
                 onClick={() => setProjectEditor({})}
               >
@@ -176,7 +181,12 @@ export default function Warehouse({
                 新建项目
               </button>
               {project && (
-                <button onClick={() => setProjectEditor(project)}>
+                <button
+                  type="button"
+                  className="p-secondary"
+                  onClick={() => setProjectEditor(project)}
+                >
+                  <SlidersHorizontal size={16} />
                   项目设置
                 </button>
               )}
@@ -211,78 +221,116 @@ export default function Warehouse({
         />
       )}
       {!project ? (
-        <div className="p-card p-empty">
-          <FolderOpen size={36} />
-          <h2>先为样本建立一个项目</h2>
-          <p>把不同成员录入的样本盒归到同一项目，再规划容器并安放。</p>
+        <section className="p-card w-empty">
+          <FolderOpen size={24} aria-hidden="true" />
+          <h2>还没有项目</h2>
+          <p>创建项目后，可把成员录入的样本盒归入项目并规划容器盒位。</p>
           {globalManager && editable && (
-            <button className="p-primary" onClick={() => setProjectEditor({})}>
-              创建第一个项目
+            <button
+              type="button"
+              className="p-primary"
+              onClick={() => setProjectEditor({})}
+            >
+              创建项目
             </button>
           )}
-        </div>
+        </section>
       ) : (
         <>
-          <div className="w-project-summary">
-            <div>
+          <div className="w-summary">
+            <div className="w-summary-main">
               <h2>{project.name}</h2>
-              <p className="p-muted">
-                {project.description ||
-                  "同一项目下，统一整理成员录入的样本盒。"}
-              </p>
-              <small>
+              {project.description && (
+                <p className="w-summary-desc">{project.description}</p>
+              )}
+              <p className="w-summary-meta">
                 项目管理员：
                 {project.managerIds
                   .map((id) => members.find((m) => m.id === id)?.name)
                   .filter(Boolean)
                   .join("、") || "由团队管理员管理"}
-              </small>
+              </p>
             </div>
             <div className="w-counts">
-              <span>
-                <strong>{projectBoxes.length}</strong>盒样本
-              </span>
-              <span>
-                <strong>{ownContainers.length}</strong>个容器
-              </span>
-              <span>
-                <strong>{totalCapacity}</strong>总盒位
-              </span>
+              <div>
+                <span>样本盒</span>
+                <strong>{projectBoxes.length}</strong>
+              </div>
+              <div>
+                <span>容器</span>
+                <strong>{ownContainers.length}</strong>
+              </div>
+              <div>
+                <span>总盒位</span>
+                <strong>{totalCapacity.toLocaleString()}</strong>
+              </div>
             </div>
           </div>
-          {canManage && (
-            <details className="p-card w-assign">
-              <summary>
-                <FolderOpen size={17} />
-                归集已有样本盒{" "}
-                <span>
+
+          {canManage && ownContainers.length > 0 && (
+            <div className="w-actions">
+              <button
+                type="button"
+                className={`p-secondary${assignOpen ? " selected" : ""}`}
+                aria-expanded={assignOpen}
+                onClick={() => setAssignOpen(!assignOpen)}
+              >
+                <FolderOpen size={16} />
+                归集已有样本盒
+                <span className="w-count">
                   {state.boxes.filter((b) => !b.projectId).length} 盒未分配
                 </span>
-              </summary>
-              <p className="p-muted">
-                先选择来源，再把盒子批量归入当前项目。已在容器中的盒子需先移出。
-              </p>
-              <select
-                aria-label="盒子来源项目"
-                value={assignSource}
-                onChange={(e) => {
-                  setAssignSource(e.target.value);
-                  setAssign([]);
-                }}
+              </button>
+              <button
+                type="button"
+                className="p-primary"
+                onClick={openDesigner}
               >
-                <option value="unassigned">未分配项目</option>
-                {projects
-                  .filter(
-                    (p) =>
-                      p.id !== project.id &&
-                      (globalManager || p.managerIds.includes(user.id)),
-                  )
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
+                <Plus size={16} />
+                添加容器
+              </button>
+            </div>
+          )}
+
+          {assignOpen && canManage && (
+            <section className="p-card w-assign">
+              <div className="w-card-head">
+                <h2>归集已有样本盒</h2>
+                <button
+                  type="button"
+                  className="w-icon-btn"
+                  aria-label="收起归集面板"
+                  onClick={() => setAssignOpen(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <p className="w-help">
+                选择来源并勾选样本盒，归入当前项目；已在容器中的样本盒需先移出。
+              </p>
+              <Field label="样本盒来源">
+                <select
+                  aria-label="样本盒来源项目"
+                  value={assignSource}
+                  onChange={(e) => {
+                    setAssignSource(e.target.value);
+                    setAssign([]);
+                  }}
+                >
+                  <option value="unassigned">未分配项目</option>
+                  {projects
+                    .filter(
+                      (p) =>
+                        p.id !== project.id &&
+                        (globalManager || p.managerIds.includes(user.id)),
+                    )
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
               <div className="w-checklist">
                 {assignable.length ? (
                   assignable.map((b) => (
@@ -307,14 +355,21 @@ export default function Warehouse({
                     </label>
                   ))
                 ) : (
-                  <p className="p-muted">没有可归集的盒子。</p>
+                  <p className="w-muted">没有可归集的样本盒。</p>
                 )}
               </div>
-              <div className="w-inline">
-                <button onClick={() => setAssign(assignable.map((b) => b.id))}>
+              <div className="w-card-foot">
+                <button
+                  type="button"
+                  className="p-secondary"
+                  disabled={!assignable.length}
+                  onClick={() => setAssign(assignable.map((b) => b.id))}
+                >
                   全选
                 </button>
+                <span className="w-foot-meta">已选 {assign.length} 盒</span>
                 <button
+                  type="button"
                   className="p-primary"
                   disabled={busy || !assign.length}
                   onClick={async () => {
@@ -335,50 +390,86 @@ export default function Warehouse({
                   归入 {project.name}（{assign.length} 盒）
                 </button>
               </div>
-            </details>
+            </section>
           )}
-          <div className="w-section-title">
-            <h2>
-              <Cuboid size={20} /> 项目容器
-            </h2>
-            {canManage && (
-              <button
-                className="p-primary"
-                onClick={() => setDesigner({ projectId: project.id })}
-              >
-                <Plus size={16} />
-                添加冰箱 / 容器
-              </button>
-            )}
-          </div>
-          <div className="w-container-cards">
-            {ownContainers.map((c) => {
-              const n = state.boxes.filter(
-                (b) => b.placement?.containerId === c.id,
-              ).length;
-              return (
-                <button
-                  key={c.id}
-                  className={`w-container-card ${c.id === container?.id ? "selected" : ""}`}
-                  onClick={() => {
-                    setContainerId(c.id);
-                    reset();
-                  }}
-                >
-                  <Cuboid size={24} />
-                  <div>
-                    <strong>{c.name}</strong>
-                    <small>
-                      {c.shelves.length} 层 · {n} / {capacity(c)} 盒
-                    </small>
-                    <i>
-                      <b style={{ width: `${(n / capacity(c)) * 100}%` }} />
-                    </i>
+
+          <section className="w-containers" aria-label="容器列表">
+            <div className="w-section-head">
+              <h2>容器</h2>
+            </div>
+            {ownContainers.length ? (
+              <div className="w-container-cards">
+                {ownContainers.map((c) => {
+                  const n = state.boxes.filter(
+                    (b) => b.placement?.containerId === c.id,
+                  ).length;
+                  const total = capacity(c);
+                  return (
+                    <button
+                      type="button"
+                      key={c.id}
+                      className={`w-container-card${c.id === container?.id ? " selected" : ""}`}
+                      aria-pressed={c.id === container?.id}
+                      onClick={() => {
+                        setContainerId(c.id);
+                        reset();
+                      }}
+                    >
+                      <span className="w-container-name">{c.name}</span>
+                      <span className="w-container-meta">
+                        {c.shelves.length} 层 · 已用 {n} / {total} 盒位
+                      </span>
+                      <span
+                        className="w-progress"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={total}
+                        aria-valuenow={n}
+                        aria-label={`已用 ${n} / ${total} 盒位`}
+                      >
+                        <i
+                          style={{
+                            width: `${total ? (n / total) * 100 : 0}%`,
+                          }}
+                        />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-card w-empty">
+                <Cuboid size={24} aria-hidden="true" />
+                <h2>还没有容器</h2>
+                <p>添加容器后，可按层、行、列和叠放高度规划盒位。</p>
+                {canManage ? (
+                  <div className="w-empty-actions">
+                    <button
+                      type="button"
+                      className="p-secondary"
+                      onClick={() => setAssignOpen(true)}
+                    >
+                      <FolderOpen size={16} />
+                      归集已有样本盒
+                    </button>
+                    <button
+                      type="button"
+                      className="p-primary"
+                      onClick={openDesigner}
+                    >
+                      <Plus size={16} />
+                      添加容器
+                    </button>
                   </div>
-                </button>
-              );
-            })}
-          </div>
+                ) : (
+                  <p className="w-muted">
+                    由项目管理员添加容器后，可在此查看 3D 布局。
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
           {designer && (
             <ContainerDesigner
               key={designer.id || "new"}
@@ -407,47 +498,21 @@ export default function Warehouse({
               }}
             />
           )}
-          {!container ? (
-            <div className="p-card p-empty">
-              <Cuboid size={40} />
-              <h2>规划第一个容器</h2>
-              <p>
-                各层可以设置不同的行、列、堆叠高度。设计过程实时显示 3D 预览。
-              </p>
-              {canManage && (
-                <button
-                  className="p-secondary"
-                  onClick={() => setDesigner({ projectId: project.id })}
-                >
-                  开始 DIY 容器
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="w-section-title">
+
+          {container && (
+            <section className="w-view" aria-label="容器三维视图">
+              <div className="w-section-head w-view-head">
                 <div>
                   <h2>{container.name}</h2>
-                  <p className="p-muted">
+                  <p className="w-section-meta">
                     已用 {placed.length} / {capacity(container)} 盒位 · 第 1
                     层位于底部
                   </p>
                 </div>
-                <div className="w-inline">
-                  <select
-                    aria-label="显示容器层"
-                    value={layer}
-                    onChange={(e) => setLayer(e.target.value)}
-                  >
-                    <option value="all">显示全部层</option>
-                    {container.shelves.map((s, i) => (
-                      <option key={s.id} value={s.id}>
-                        {i + 1}F · {s.name}
-                      </option>
-                    ))}
-                  </select>
+                <div className="w-section-actions">
                   {canManage && (
                     <button
+                      type="button"
                       className="p-secondary"
                       onClick={() => setDesigner(structuredClone(container))}
                     >
@@ -455,10 +520,28 @@ export default function Warehouse({
                       修改布局
                     </button>
                   )}
+                  {canManage && !placed.length && (
+                    <button
+                      type="button"
+                      className="w-danger-text"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (
+                          await operate("ARCHIVE_CONTAINER", {
+                            containerId: container.id,
+                            expectedVersion: container.version,
+                          })
+                        )
+                          reset();
+                      }}
+                    >
+                      停用空容器
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="w-layout">
-                <div>
+                <div className="w-view-main">
                   <Container3D
                     container={container}
                     boxes={placed}
@@ -466,6 +549,7 @@ export default function Warehouse({
                     selected={selected}
                     onSelect={inspectSlot}
                     layer={layer}
+                    onLayerChange={setLayer}
                   />
                   {selected && (
                     <p className="w-focus">
@@ -487,21 +571,22 @@ export default function Warehouse({
                   />
                 </div>
                 <section className="p-card w-pack">
-                  <h2>
-                    <Box size={19} />
-                    顺序安放
-                  </h2>
-                  <p className="p-muted p-small">
-                    每个格位放 1 盒；高度表示同一行列可叠放几盒。可点击 3D
-                    或格位图指定起点。
+                  <div className="w-card-head">
+                    <h2>
+                      <Box size={18} aria-hidden="true" />
+                      顺序安放
+                    </h2>
+                  </div>
+                  <p className="w-help">
+                    点击 3D 或格位图选择起始格位；每个格位放 1 个样本盒。
                   </p>
                   {canManage ? (
                     <>
                       <label className="w-search">
-                        <Search size={15} />
+                        <Search size={15} aria-hidden="true" />
                         <input
-                          aria-label="搜索待安放盒子"
-                          placeholder="搜索盒名或录入人"
+                          aria-label="搜索待安放样本盒"
+                          placeholder="搜索样本盒名或录入人"
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
                         />
@@ -527,21 +612,23 @@ export default function Warehouse({
                             </label>
                           ))
                         ) : (
-                          <p className="p-muted">
-                            暂无待安放盒子。请先归集已有盒子，或在录入时选择本项目。
+                          <p className="w-muted">
+                            暂无待安放样本盒。请先归集样本盒，或在录入时选择本项目。
                           </p>
                         )}
                       </div>
                       <div className="w-inline">
                         <button
+                          type="button"
                           onClick={() => {
                             setQueue(candidateBoxes.map((b) => b.id));
                             setPreview(null);
                           }}
                         >
-                          选择当前列表
+                          全选当前列表
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             setQueue([]);
                             setPreview(null);
@@ -553,8 +640,9 @@ export default function Warehouse({
                       {queue.length > 0 && (
                         <>
                           <div className="w-order-heading">
-                            <h3>盒子顺序 · {queue.length} 盒</h3>
+                            <h3>已选 {queue.length} 盒</h3>
                             <button
+                              type="button"
                               onClick={() => {
                                 setQueue(
                                   [...queue].sort((a, b) =>
@@ -571,7 +659,7 @@ export default function Warehouse({
                                 setPreview(null);
                               }}
                             >
-                              按盒名排序
+                              按名称排序
                             </button>
                           </div>
                           <ol className="w-queue">
@@ -582,15 +670,17 @@ export default function Warehouse({
                                   {state.boxes.find((b) => b.id === id)?.name}
                                 </strong>
                                 <button
+                                  type="button"
                                   disabled={i === 0}
-                                  aria-label={`上移第 ${i + 1} 盒`}
+                                  aria-label={`上移第 ${i + 1} 个样本盒`}
                                   onClick={() => move(i, -1)}
                                 >
                                   <ArrowUp size={14} />
                                 </button>
                                 <button
+                                  type="button"
                                   disabled={i === queue.length - 1}
-                                  aria-label={`下移第 ${i + 1} 盒`}
+                                  aria-label={`下移第 ${i + 1} 个样本盒`}
                                   onClick={() => move(i, 1)}
                                 >
                                   <ArrowDown size={14} />
@@ -600,7 +690,7 @@ export default function Warehouse({
                           </ol>
                         </>
                       )}
-                      <Field label="安放顺序">
+                      <Field label="铺位顺序">
                         <select
                           value={order}
                           onChange={(e) => {
@@ -634,6 +724,7 @@ export default function Warehouse({
                         </select>
                       </Field>
                       <button
+                        type="button"
                         className="p-secondary w-full"
                         disabled={busy || !queue.length}
                         onClick={makePreview}
@@ -641,7 +732,7 @@ export default function Warehouse({
                         生成安放预览
                       </button>
                       {localError && (
-                        <p className="p-error" role="alert">
+                        <p className="w-error" role="alert">
                           {localError}
                         </p>
                       )}
@@ -649,8 +740,8 @@ export default function Warehouse({
                         <div className="w-plan">
                           <h3>待确认清单</h3>
                           {stale ? (
-                            <p role="alert" className="p-error">
-                              容器或盒子已更新，请重新生成预览。
+                            <p role="alert" className="w-error">
+                              容器或样本盒已更新，请重新生成预览。
                             </p>
                           ) : (
                             <ol>
@@ -675,6 +766,7 @@ export default function Warehouse({
                             />
                           </Field>
                           <button
+                            type="button"
                             className="p-primary w-full"
                             disabled={busy || stale || !reason.trim()}
                             onClick={async () => {
@@ -697,90 +789,84 @@ export default function Warehouse({
                           </button>
                         </div>
                       )}
-                      <p className="p-muted p-small">
-                        安放会保存整盒位置；样本验收入库状态仍在“样本库存”中确认。
+                      <p className="w-help">
+                        安放只更新盒位；入库状态在样本库存中确认。
                       </p>
                     </>
                   ) : (
-                    <p className="p-muted">
-                      当前可浏览布局。只有团队库存管理员或本项目管理员能安放盒子。
+                    <p className="w-muted">
+                      当前仅可浏览。安放需要团队管理员或本项目管理员权限。
                     </p>
                   )}
                 </section>
               </div>
-              {selectedBox && (
-                <BoxPlacementDetail
-                  box={selectedBox}
-                  container={container}
-                  allowed={canManage}
-                  busy={busy}
-                  operate={operate}
-                  onDone={() => {
-                    setSelected(null);
-                    setPreview(null);
-                  }}
-                />
-              )}
-              <section className="p-card">
-                <div className="w-section-title">
-                  <h2>容器内盒子 · {placed.length}</h2>
-                  {canManage && !placed.length && (
-                    <button
-                      className="w-danger"
-                      disabled={busy}
-                      onClick={async () => {
-                        if (
-                          await operate("ARCHIVE_CONTAINER", {
-                            containerId: container.id,
-                            expectedVersion: container.version,
-                          })
-                        )
-                          reset();
-                      }}
-                    >
-                      停用空容器
-                    </button>
-                  )}
-                </div>
-                {placed.length ? (
-                  <div className="p-table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>盒名</th>
-                          <th>录入人</th>
-                          <th>样本数</th>
-                          <th>安放位置</th>
-                          <th />
+            </section>
+          )}
+
+          {selectedBox && container && (
+            <BoxPlacementDetail
+              box={selectedBox}
+              container={container}
+              allowed={canManage}
+              busy={busy}
+              operate={operate}
+              onDone={() => {
+                setSelected(null);
+                setPreview(null);
+              }}
+            />
+          )}
+
+          {container && (
+            <section className="p-card w-boxes" aria-label="容器内样本盒">
+              <div className="w-card-head">
+                <h2>容器内样本盒 · {placed.length}</h2>
+              </div>
+              {placed.length ? (
+                <div className="p-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>样本盒</th>
+                        <th>录入人</th>
+                        <th>样本数</th>
+                        <th>安放位置</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {placed.map((b) => (
+                        <tr key={b.id}>
+                          <td data-label="样本盒">{b.name}</td>
+                          <td data-label="录入人">{b.operator}</td>
+                          <td data-label="样本数">
+                            {
+                              state.samples.filter((s) => s.boxId === b.id)
+                                .length
+                            }
+                          </td>
+                          <td data-label="安放位置">
+                            {placementLabel(container, b.placement)}
+                          </td>
+                          <td data-label="操作">
+                            <button
+                              type="button"
+                              onClick={() => inspectSlot(b.placement)}
+                            >
+                              定位并移出
+                            </button>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {placed.map((b) => (
-                          <tr key={b.id}>
-                            <td>{b.name}</td>
-                            <td>{b.operator}</td>
-                            <td>
-                              {
-                                state.samples.filter((s) => s.boxId === b.id)
-                                  .length
-                              }
-                            </td>
-                            <td>{placementLabel(container, b.placement)}</td>
-                            <td>
-                              <button onClick={() => inspectSlot(b.placement)}>
-                                定位 / 移出
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="p-muted">暂无安放记录。</p>
-                )}
-              </section>
-            </>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="w-muted">
+                  还没有样本盒安放到此容器。可在「顺序安放」中选择样本盒。
+                </p>
+              )}
+            </section>
           )}
         </>
       )}
@@ -805,13 +891,18 @@ function ProjectEditor({ project, members, busy, onClose, onSave }) {
         });
       }}
     >
-      <div className="w-section-title">
+      <div className="w-card-head">
         <h2>{project.id ? "项目设置" : "新建项目"}</h2>
-        <button type="button" aria-label="关闭项目设置" onClick={onClose}>
-          <X size={20} />
+        <button
+          type="button"
+          className="w-icon-btn"
+          aria-label="关闭项目设置"
+          onClick={onClose}
+        >
+          <X size={18} />
         </button>
       </div>
-      <div className="p-two">
+      <div className="w-form">
         <Field label="项目名称">
           <input
             required
@@ -828,35 +919,41 @@ function ProjectEditor({ project, members, busy, onClose, onSave }) {
           />
         </Field>
       </div>
-      <h3>指定项目管理员</h3>
-      <p className="p-muted p-small">
-        项目管理员可归集盒子、DIY
-        容器和管理此项目库存；不改变其在其他项目中的权限。
-      </p>
-      <div className="w-checklist">
-        {members
-          .filter((m) => m.role !== "viewer")
-          .map((m) => (
-            <label key={m.id}>
-              <input
-                type="checkbox"
-                checked={managers.includes(m.id)}
-                onChange={(e) =>
-                  setManagers(
-                    e.target.checked
-                      ? [...managers, m.id]
-                      : managers.filter((id) => id !== m.id),
-                  )
-                }
-              />
-              <strong>{m.name}</strong>
-              <small>{m.email}</small>
-            </label>
-          ))}
+      <div className="w-field-group">
+        <span className="w-field-label">项目管理员</span>
+        <p className="w-help">
+          项目管理员可归集样本盒、添加容器并安放样本盒，不影响其他项目权限。
+        </p>
+        <div className="w-checklist">
+          {members
+            .filter((m) => m.role !== "viewer")
+            .map((m) => (
+              <label key={m.id}>
+                <input
+                  type="checkbox"
+                  checked={managers.includes(m.id)}
+                  onChange={(e) =>
+                    setManagers(
+                      e.target.checked
+                        ? [...managers, m.id]
+                        : managers.filter((id) => id !== m.id),
+                    )
+                  }
+                />
+                <strong>{m.name}</strong>
+                <small>{m.email}</small>
+              </label>
+            ))}
+        </div>
       </div>
-      <button className="p-primary" disabled={busy}>
-        {project.id ? "保存项目" : "创建项目"}
-      </button>
+      <div className="w-card-foot w-card-foot-end">
+        <button type="button" className="p-secondary" onClick={onClose}>
+          取消
+        </button>
+        <button className="p-primary" disabled={busy}>
+          {project.id ? "保存项目" : "创建项目"}
+        </button>
+      </div>
     </form>
   );
 }
@@ -888,14 +985,16 @@ function ContainerDesigner({ initial, boxes, busy, onClose, onSave }) {
       shelves.map((s, i) => (i === index ? { ...s, [key]: value } : s)),
     );
   return (
-    <section className="p-card w-designer">
-      <div className="w-section-title">
-        <div>
-          <p className="p-eyebrow">CONTAINER STUDIO</p>
-          <h2>{initial.id ? "调整容器布局" : "DIY 你的冰箱 / 容器"}</h2>
-        </div>
-        <button aria-label="关闭容器设计" onClick={onClose}>
-          <X size={20} />
+    <section className="p-card w-designer" aria-label="容器设计器">
+      <div className="w-card-head">
+        <h2>{initial.id ? "编辑容器布局" : "新建容器"}</h2>
+        <button
+          type="button"
+          className="w-icon-btn"
+          aria-label="关闭容器设计"
+          onClick={onClose}
+        >
+          <X size={18} />
         </button>
       </div>
       <div className="w-design-layout">
@@ -905,37 +1004,39 @@ function ContainerDesigner({ initial, boxes, busy, onClose, onSave }) {
             if (valid) onSave({ name, shelves: draft.shelves });
           }}
         >
-          <Field label="容器名称">
-            <input
-              required
-              maxLength={80}
-              placeholder="例如：冰箱 F-01"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-          <Field label="层数（1–20）">
-            <input
-              type="number"
-              min="1"
-              max="20"
-              value={shelves.length}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isInteger(n) && n >= 1 && n <= 20)
-                  setShelves(
-                    Array.from({ length: n }, (_, i) => shelves[i] || shelf()),
-                  );
-              }}
-            />
-          </Field>
-          <p className="p-muted p-small">
-            从底部第 1 层向上排列。每层的行、列、高均按盒数设置，可各不相同。
-          </p>
+          <div className="w-form">
+            <Field label="容器名称">
+              <input
+                required
+                maxLength={80}
+                placeholder="例如：冰箱 F-01"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
+            <Field label="层数（1–20）">
+              <input
+                type="number"
+                min="1"
+                max="20"
+                value={shelves.length}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isInteger(n) && n >= 1 && n <= 20)
+                    setShelves(
+                      Array.from(
+                        { length: n },
+                        (_, i) => shelves[i] || shelf(),
+                      ),
+                    );
+                }}
+              />
+            </Field>
+          </div>
           <div className="w-shelf-editor">
             {shelves.map((s, i) => (
               <div className="w-shelf-row" key={s.id}>
-                <div>
+                <div className="w-shelf-title">
                   <b>{i + 1}F</b>
                   <input
                     aria-label={`第 ${i + 1} 层名称`}
@@ -949,9 +1050,10 @@ function ContainerDesigner({ initial, boxes, busy, onClose, onSave }) {
                   {[
                     ["rows", "行"],
                     ["cols", "列"],
-                    ["stacks", "高（盒）"],
+                    ["stacks", "高"],
                   ].map(([key, label]) => (
-                    <Field key={key} label={label}>
+                    <label key={key} className="w-dim">
+                      <span>{label}</span>
                       <input
                         aria-label={`第 ${i + 1} 层${label}`}
                         type="number"
@@ -961,36 +1063,42 @@ function ContainerDesigner({ initial, boxes, busy, onClose, onSave }) {
                         value={s[key] || ""}
                         onChange={(e) => change(i, key, Number(e.target.value))}
                       />
-                    </Field>
+                    </label>
                   ))}
-                  <span>{s.rows * s.cols * s.stacks || 0} 盒位</span>
+                  <span className="w-dim-total">
+                    {s.rows * s.cols * s.stacks || 0} 盒位
+                  </span>
                 </div>
               </div>
             ))}
           </div>
-          <div className="w-design-footer">
-            <strong>共 {capacity(draft).toLocaleString()} 个盒位</strong>
-            <button className="p-primary" disabled={busy || !valid}>
-              {initial.id ? "保存布局" : "创建容器"}
-            </button>
-          </div>
           {!valid && (
-            <p className="p-error">
-              请检查行列与高度；单容器最多 5,000 个盒位。
+            <p className="w-error" role="alert">
+              每层行列填 1–16、高度填 1–10；单个容器最多 5,000 个盒位。
             </p>
           )}
-          <p className="p-muted p-small">
-            此视图用于盒位规划，不代表实物尺寸。已有盒子的格位不能直接删减，需先移出。
-          </p>
+          <div className="w-card-foot">
+            <strong className="w-total">
+              共 {capacity(draft).toLocaleString()} 个盒位
+            </strong>
+            <div className="w-foot-actions">
+              <button type="button" className="p-secondary" onClick={onClose}>
+                取消
+              </button>
+              <button className="p-primary" disabled={busy || !valid}>
+                {initial.id ? "保存布局" : "创建容器"}
+              </button>
+            </div>
+          </div>
         </form>
-        <div>
+        <div className="w-design-preview">
           {valid ? (
             <Container3D
               container={draft}
               boxes={boxes.filter((b) => b.placement?.containerId === draft.id)}
             />
           ) : (
-            <div className="p-empty">填写有效尺寸后显示 3D 预览</div>
+            <div className="w-empty-preview">填写有效尺寸后显示预览</div>
           )}
         </div>
       </div>
@@ -1005,10 +1113,8 @@ function ShelfMap({ container, boxes, preview, layer, selected, onSelect }) {
   const [stack, setStack] = useState(0);
   return (
     <details className="p-card w-map" open>
-      <summary>逐层格位图 · 精确选择</summary>
-      <p className="p-muted p-small">
-        第 1 行靠近正面。格位上的数字为安放预览顺序。
-      </p>
+      <summary>逐层格位图</summary>
+      <p className="w-help">第 1 行靠近正面；格位上的数字为安放预览顺序。</p>
       <Field label="查看堆叠高度">
         <select
           value={stack}
@@ -1027,7 +1133,7 @@ function ShelfMap({ container, boxes, preview, layer, selected, onSelect }) {
       {visible.map((s) => {
         if (stack >= s.stacks)
           return (
-            <p className="p-muted" key={s.id}>
+            <p className="w-muted" key={s.id}>
               {s.name} 没有第 {stack + 1} 叠。
             </p>
           );
@@ -1040,7 +1146,7 @@ function ShelfMap({ container, boxes, preview, layer, selected, onSelect }) {
               <div
                 className="w-grid"
                 style={{
-                  gridTemplateColumns: `repeat(${s.cols},minmax(38px,1fr))`,
+                  gridTemplateColumns: `repeat(${s.cols}, 40px)`,
                 }}
               >
                 {Array.from({ length: s.rows * s.cols }, (_, i) => {
@@ -1057,6 +1163,7 @@ function ShelfMap({ container, boxes, preview, layer, selected, onSelect }) {
                     );
                   return (
                     <button
+                      type="button"
                       key={key}
                       title={`${placementLabel(container, p)} · ${b?.name || "空位"}`}
                       aria-label={`${s.name} 行${p.row + 1} 列${p.col + 1} 叠${stack + 1} ${b?.name || "空位"}`}
@@ -1093,12 +1200,18 @@ function BoxPlacementDetail({
 }) {
   const [reason, setReason] = useState("");
   return (
-    <section className="p-card w-selected">
-      <h2>{box.name}</h2>
-      <p>{placementLabel(container, box.placement)}</p>
+    <section className="p-card w-selected" aria-label="样本盒位置">
+      <div className="w-card-head">
+        <div>
+          <h2>{box.name}</h2>
+          <p className="w-section-meta">
+            {placementLabel(container, box.placement)}
+          </p>
+        </div>
+      </div>
       {allowed && (
         <form
-          className="w-inline"
+          className="w-unpack"
           onSubmit={async (e) => {
             e.preventDefault();
             if (
@@ -1126,20 +1239,20 @@ function BoxPlacementDetail({
             onChange={(e) => setReason(e.target.value)}
           />
           <button className="p-secondary" disabled={busy}>
-            移出此盒
+            移出样本盒
           </button>
         </form>
       )}
-      <p className="p-muted p-small">
-        移出后回到本项目待安放列表，可再选择其他容器安放。样本记录和历史保留。
+      <p className="w-help">
+        移出后回到本项目的待安放列表，可重新安放；位置变更历史保留。
       </p>
-      <details>
+      <details className="w-history">
         <summary>位置变更历史（{box.placementHistory?.length || 0}）</summary>
         {box.placementHistory
           ?.slice()
           .reverse()
           .map((h, i) => (
-            <p key={i} className="p-muted p-small">
+            <p key={i} className="w-muted w-small">
               {new Date(h.at).toLocaleString("zh-CN")} · {h.operator} ·{" "}
               {h.reason}
             </p>

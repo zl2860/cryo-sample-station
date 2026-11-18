@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import {
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { containerSlots, positionKey } from "../shared/warehouse.mjs";
 
 export default function Container3D({
@@ -10,6 +18,7 @@ export default function Container3D({
   selected,
   onSelect,
   layer = "all",
+  onLayerChange,
 }) {
   const host = useRef(),
     commands = useRef(),
@@ -19,6 +28,7 @@ export default function Container3D({
   const [error, setError] = useState(""),
     [opacity, setOpacity] = useState(28),
     [auto, setAuto] = useState(false);
+  const fallback = !!error;
   const sceneKey = JSON.stringify({
     id: container.id,
     shelves: container.shelves,
@@ -32,6 +42,9 @@ export default function Container3D({
     const el = host.current;
     let renderer;
     try {
+      const probe = document.createElement("canvas");
+      if (!probe.getContext("webgl2") && !probe.getContext("webgl"))
+        throw new Error("webgl unavailable");
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       setError("此设备无法开启 3D，请使用下方逐层格位图。");
@@ -39,10 +52,10 @@ export default function Container3D({
     }
     setError("");
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(0x0b1626, 1);
+    renderer.setClearColor(0x0f1722, 1);
     renderer.domElement.setAttribute(
       "aria-label",
-      "容器三维视图：拖动旋转，滚轮缩放，点击盒位选择起点",
+      "容器三维视图：拖动旋转，滚轮缩放，点击格位选择起点",
     );
     renderer.domElement.setAttribute("role", "img");
     el.appendChild(renderer.domElement);
@@ -81,8 +94,8 @@ export default function Container3D({
       controls.target.fromArray(cameraMemory.current.target);
     }
     controls.update();
-    scene.add(new THREE.HemisphereLight(0xe8ffff, 0x294559, 2.5));
-    const key = new THREE.DirectionalLight(0xffffff, 3);
+    scene.add(new THREE.HemisphereLight(0xdfe9f7, 0x1a2430, 2.4));
+    const key = new THREE.DirectionalLight(0xffffff, 2.4);
     key.position.set(5, 10, 8);
     scene.add(key);
     const geometries = new Set(),
@@ -94,9 +107,9 @@ export default function Container3D({
       geo(new THREE.BoxGeometry(width, height, depth)),
       mat(
         new THREE.MeshBasicMaterial({
-          color: 0x65cfd5,
+          color: 0x8ba6c1,
           transparent: true,
-          opacity: opacity / 400,
+          opacity: opacity / 420,
           side: THREE.DoubleSide,
           depthWrite: false,
         }),
@@ -108,7 +121,7 @@ export default function Container3D({
       geo(new THREE.EdgesGeometry(shell.geometry)),
       mat(
         new THREE.LineBasicMaterial({
-          color: 0x6fbdca,
+          color: 0x93aec6,
           transparent: true,
           opacity: 0.5,
         }),
@@ -121,8 +134,9 @@ export default function Container3D({
       canvas.width = 400;
       canvas.height = 80;
       const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#c5edf1";
-      ctx.font = "500 32px system-ui";
+      ctx.fillStyle = "#c9d6e4";
+      ctx.font =
+        '500 30px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = "center";
       ctx.fillText(text, 200, 48);
       const texture = new THREE.CanvasTexture(canvas);
@@ -147,9 +161,9 @@ export default function Container3D({
         geo(new THREE.BoxGeometry(width, 0.055, depth)),
         mat(
           new THREE.MeshBasicMaterial({
-            color: 0x73b2c7,
+            color: 0x7b95ae,
             transparent: true,
-            opacity: 0.13,
+            opacity: 0.12,
             depthWrite: false,
           }),
         ),
@@ -162,8 +176,8 @@ export default function Container3D({
     const grid = new THREE.GridHelper(
       Math.max(width, depth) + 5,
       Math.max(width, depth) + 5,
-      0x355765,
-      0x1c3446,
+      0x2c3b4c,
+      0x1a2632,
     );
     grid.position.y = -0.18;
     scene.add(grid);
@@ -185,7 +199,7 @@ export default function Container3D({
     const cube = geo(new THREE.BoxGeometry(0.86, 0.57, 0.86));
     const freeMat = mat(
       new THREE.MeshBasicMaterial({
-        color: 0x8eafca,
+        color: 0x93a9bd,
         transparent: true,
         opacity: 0.018,
         depthWrite: false,
@@ -245,10 +259,10 @@ export default function Container3D({
         i,
         new THREE.Color(
           positionKey(p) === selected
-            ? 0x87b9ff
+            ? 0x4f8ff7
             : previewMap.has(positionKey(p))
-              ? 0xffc875
-              : 0x65dfc5,
+              ? 0xd1922e
+              : 0x22a06b,
         ),
       );
     });
@@ -264,7 +278,7 @@ export default function Container3D({
       ),
       mat(
         new THREE.LineBasicMaterial({
-          color: 0x668eaa,
+          color: 0x5f7891,
           transparent: true,
           opacity: opacity / 100,
           depthWrite: false,
@@ -362,81 +376,140 @@ export default function Container3D({
   }, [sceneKey]);
   useEffect(() => commands.current?.auto(auto), [auto, sceneKey]);
   return (
-    <section className="w-3d" aria-label="三维容器">
+    <section className="w-3d" aria-label="容器三维视图">
       <div className="w-3d-tools">
-        <span>透明容器 · 360°</span>
-        <div>
+        <div className="w-3d-tools-left">
+          {onLayerChange && (
+            <label className="w-3d-layer">
+              <span>显示层</span>
+              <select
+                aria-label="显示容器层"
+                value={layer}
+                onChange={(e) => onLayerChange(e.target.value)}
+              >
+                <option value="all">全部层</option>
+                {container.shelves.map((s, i) => (
+                  <option key={s.id} value={s.id}>
+                    {i + 1}F · {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <div className="w-3d-buttons" role="group" aria-label="视图操作">
           <button
             type="button"
+            disabled={fallback}
             onClick={() => commands.current?.rotate(-Math.PI / 4)}
             aria-label="向左旋转 45 度"
+            title="向左旋转 45 度"
           >
-            ↶
+            <RotateCcw size={15} />
+            左转
           </button>
           <button
             type="button"
+            disabled={fallback}
             onClick={() => commands.current?.rotate(Math.PI / 4)}
             aria-label="向右旋转 45 度"
+            title="向右旋转 45 度"
           >
-            ↷
+            <RotateCw size={15} />
+            右转
           </button>
-          <button type="button" onClick={() => commands.current?.view("front")}>
+          <button
+            type="button"
+            disabled={fallback}
+            onClick={() => commands.current?.view("front")}
+          >
             正面
           </button>
-          <button type="button" onClick={() => commands.current?.view("top")}>
+          <button
+            type="button"
+            disabled={fallback}
+            onClick={() => commands.current?.view("top")}
+          >
             俯视
           </button>
-          <button type="button" onClick={() => commands.current?.zoom(0.8)}>
+          <button
+            type="button"
+            disabled={fallback}
+            onClick={() => commands.current?.zoom(0.8)}
+            aria-label="放大"
+            title="放大"
+          >
+            <ZoomIn size={15} />
             放大
           </button>
-          <button type="button" onClick={() => commands.current?.zoom(1.25)}>
+          <button
+            type="button"
+            disabled={fallback}
+            onClick={() => commands.current?.zoom(1.25)}
+            aria-label="缩小"
+            title="缩小"
+          >
+            <ZoomOut size={15} />
             缩小
           </button>
-          <button type="button" onClick={() => commands.current?.view("reset")}>
+          <button
+            type="button"
+            disabled={fallback}
+            onClick={() => commands.current?.view("reset")}
+          >
             复位
           </button>
           <button
             type="button"
             className={auto ? "on" : ""}
+            aria-pressed={auto}
+            disabled={fallback}
             onClick={() => setAuto(!auto)}
           >
+            {auto ? <Pause size={15} /> : <Play size={15} />}
             {auto ? "停止旋转" : "自动旋转"}
           </button>
         </div>
       </div>
-      <div className="w-canvas" ref={host} />
-      {error && (
-        <p className="p-error" role="status">
-          {error}
-        </p>
-      )}
-      <div className="w-3d-caption">
-        <span>拖动旋转 · 滚轮/双指缩放 · 点击格位选中</span>
-        <label>
-          线框透明度{" "}
+      <div className="w-canvas" ref={host}>
+        {error && (
+          <p className="w-3d-error" role="status">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="w-3d-footer">
+        <span className="w-3d-hint">
+          {fallback
+            ? "3D 不可用，请在下方逐层格位图中选择格位"
+            : "拖动旋转 · 滚轮缩放 · 点击格位选择起点"}
+        </span>
+        <div className="w-legend">
+          <span>
+            <i className="done" />
+            已安放
+          </span>
+          <span>
+            <i className="planned" />
+            待确认预览
+          </span>
+          <span>
+            <i className="chosen" />
+            选中格位
+          </span>
+        </div>
+        <label className="w-3d-opacity">
+          线框透明度
           <input
             aria-label="线框透明度"
             type="range"
             min="5"
             max="60"
+            disabled={fallback}
             value={opacity}
             onChange={(e) => setOpacity(Number(e.target.value))}
           />
         </label>
-      </div>
-      <div className="w-legend">
-        <span>
-          <i className="mint" />
-          已安放
-        </span>
-        <span>
-          <i className="amber" />
-          待确认预览
-        </span>
-        <span>
-          <i className="blue" />
-          选中格位
-        </span>
       </div>
     </section>
   );

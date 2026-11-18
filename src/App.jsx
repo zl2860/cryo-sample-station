@@ -5,9 +5,10 @@ import {
   ChartNoAxesCombined,
   Settings2,
   Plus,
-  ArrowUpRight,
+  ArrowLeft,
   ArrowRight,
   ChevronRight,
+  ChevronDown,
   Download,
   Check,
   CheckCheck,
@@ -17,7 +18,6 @@ import {
   Wifi,
   WifiOff,
   CircleHelp,
-  Search,
   Users,
   Tag,
   Undo2,
@@ -27,11 +27,8 @@ import {
   CloudUpload,
   RefreshCw,
   LockKeyhole,
-  Smartphone,
-  Volume2,
   PackageCheck,
   MapPin,
-  Copy,
   LoaderCircle,
   Mic,
 } from "lucide-react";
@@ -59,10 +56,15 @@ import {
   codeKey,
 } from "../shared/model.mjs";
 const NAV = [
-  ["scan", ScanLine, "快速录入"],
-  ["boxes", LayoutGrid, "已录盒子"],
-  ["stats", ChartNoAxesCombined, "数据统计"],
-  ["settings", Settings2, "工作设置"],
+  ["scan", ScanLine, "录入"],
+  ["boxes", LayoutGrid, "样本盒"],
+  ["stats", ChartNoAxesCombined, "统计"],
+  ["settings", Settings2, "设置"],
+];
+const MODES = [
+  ["barcode", Barcode, "条码", "条码 / 二维码"],
+  ["handwriting", PencilLine, "文字", "手写 / 文字"],
+  ["voice", Mic, "语音", "语音录入"],
 ];
 const SOURCE = {
   barcode: "条码",
@@ -78,12 +80,6 @@ const formatTime = (t) =>
     second: "2-digit",
     hour12: false,
   });
-const dateLabel = new Date().toLocaleDateString("zh-CN", {
-  month: "long",
-  day: "numeric",
-  weekday: "long",
-  timeZone: "Asia/Shanghai",
-});
 function download(name, text, type = "text/plain") {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
@@ -163,20 +159,17 @@ function Modal({ title, subtitle, onClose, children, wide = false }) {
 }
 function InputModes({ mode, onChange }) {
   return (
-    <div className="mode-switch input-modes">
-      {[
-        ["barcode", Barcode, "条码 / 二维码"],
-        ["handwriting", PencilLine, "手写 / 文字"],
-        ["voice", Mic, "语音录入"],
-      ].map(([id, Icon, label]) => (
+    <div className="mode-switch input-modes" role="group" aria-label="识别模式">
+      {MODES.map(([id, Icon, label, fullLabel]) => (
         <button
           key={id}
           className={mode === id ? "selected" : ""}
           aria-pressed={mode === id}
+          aria-label={fullLabel}
           onClick={() => onChange(id)}
         >
-          <Icon size={18} />
-          {label}
+          <Icon size={16} />
+          <span>{label}</span>
         </button>
       ))}
     </div>
@@ -185,7 +178,7 @@ function InputModes({ mode, onChange }) {
 function Pill({ children, tone = "green" }) {
   return <span className={`pill ${tone}`}>{children}</span>;
 }
-export default function App() {
+export default function App({ embedded = false }) {
   const view = useStore(),
     { state, prefs, outbox } = view;
   const [tab, setTab] = useState("scan"),
@@ -193,6 +186,8 @@ export default function App() {
     [modal, setModal] = useState(null),
     [toast, setToast] = useState(null),
     [manual, setManual] = useState(""),
+    [manualOpen, setManualOpen] = useState(false),
+    [mapOpen, setMapOpen] = useState(false),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState("all"),
     [busy, setBusy] = useState(false);
@@ -207,10 +202,35 @@ export default function App() {
   useEffect(() => {
     initialize();
   }, []);
+  // 独立 PWA / legacy 全屏时给根元素深色底；嵌入云平台时不加，避免污染浅色云平台。
+  useEffect(() => {
+    if (embedded) return;
+    const root = document.documentElement;
+    root.classList.add("app-standalone");
+    return () => root.classList.remove("app-standalone");
+  }, [embedded]);
+  // 手动输入展开/键盘弹出（visualViewport 缩小）时，把输入框滚到底部导航上方。
+  useEffect(() => {
+    if (!manualOpen) return;
+    const reveal = () => {
+      manualInput.current?.scrollIntoView({ block: "nearest" });
+    };
+    reveal();
+    const timer = setTimeout(reveal, 60);
+    const onResize = () => setTimeout(reveal, 150);
+    window.addEventListener("resize", onResize);
+    window.visualViewport?.addEventListener("resize", onResize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+      window.visualViewport?.removeEventListener("resize", onResize);
+    };
+  }, [manualOpen]);
   const active = state.boxes.find((b) => b.id === view.activeId),
     samples = active ? boxSamples(state, active.id) : [],
     next = active ? nextSlot(state, active) : 0,
-    owned = active?.ownerDeviceId === prefs.deviceId;
+    owned = active?.ownerDeviceId === prefs.deviceId,
+    lastSample = samples.at(-1);
   const filled = state.boxes.filter((b) => b.completedAt).length,
     blanks = state.samples.filter((s) => s.code === null).length;
   const online = view.status === "online",
@@ -261,7 +281,7 @@ export default function App() {
       return false;
     }
     if (!owned) {
-      notify("请新建自己的盒子，或使用原设备继续录入", "error");
+      notify("请新建自己的样本盒，或使用原设备继续录入", "error");
       return false;
     }
     if (next === null) {
@@ -337,167 +357,171 @@ export default function App() {
         )}
       </div>
     );
-  return (
-    <div className={`app-shell ${tab === "scan" ? "scan-workspace" : ""}`}>
-      <aside className="sidebar">
-        <a
-          className="brand"
-          href="#"
-          onClick={(e) => {
-            e.preventDefault();
-            setTab("scan");
-          }}
-        >
-          <div className="brand-symbol">
-            <LayoutGrid size={25} />
-          </div>
-          <div>
-            <strong>冻存助手</strong>
-            <span>CRYOKEEP</span>
-          </div>
-        </a>
-        <div className="workspace-label">样本管理工作台</div>
-        <nav>
-          {NAV.map(([id, Icon, label]) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className={tab === id ? "nav-active" : ""}
-            >
-              <Icon size={20} />
-              <span>{label}</span>
-              {id === "scan" && <span className="nav-dot" />}
-              {id === "boxes" && (
-                <span className="nav-count">{state.boxes.length}</span>
-              )}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-note">
-          <Snowflake size={22} />
-          <strong>专注眼前的这一管。</strong>
+  const todayCount = state.samples.filter(
+    (s) => new Date(s.createdAt).toDateString() === new Date().toDateString(),
+  ).length;
+  const syncLabel = hasConflict
+    ? "同步需核对"
+    : view.status === "auth"
+      ? "连接团队"
+      : outbox.length
+        ? `${outbox.length} 条待同步`
+        : online
+          ? "已同步"
+          : "本机保存";
+  const syncIcon = online ? (
+    <span className="status-dot" />
+  ) : view.status === "syncing" ? (
+    <RefreshCw size={14} className="spin" />
+  ) : (
+    <WifiOff size={14} />
+  );
+  const openSync = () =>
+    hasConflict
+      ? setModal({ type: "conflict" })
+      : view.status === "auth"
+        ? setTab("settings")
+        : sync();
+  const boxTotal = active ? active.rows * active.cols : 81;
+  const boxBar = active ? (
+    <div className="box-bar">
+      <button
+        className="box-bar-name"
+        onClick={() => setTab("boxes")}
+        title="切换样本盒"
+      >
+        <Box size={16} />
+        <strong>{active.name}</strong>
+        <span className="box-bar-swap">换盒</span>
+        <ChevronRight size={14} />
+      </button>
+      <span className="box-bar-progress">
+        <b>{samples.length}</b>
+        <span> / {boxTotal} 管</span>
+      </span>
+      <span className="box-bar-slot">
+        {next === null ? "已录满" : `下一格 ${slotLabel(next, active.cols)}`}
+      </span>
+    </div>
+  ) : null;
+  const pageTitles = { boxes: "样本盒", stats: "统计", settings: "设置" };
+  const heading = embedded ? null : (
+    <div className={`page-heading ${tab === "scan" ? "scan-heading" : ""}`}>
+      <div>
+        <h1>{tab === "scan" ? "录入" : pageTitles[tab]}</h1>
+        {tab === "boxes" && (
           <p>
-            编号、格位、记录，
-            <br />
-            剩下的交给冻存助手。
+            共 {state.boxes.length} 个样本盒，已录 {state.samples.length} 管
           </p>
-          <span>MADE FOR THE LAB</span>
-        </div>
-        <button
-          className="sidebar-help"
-          onClick={() => setModal({ type: "help" })}
-        >
-          <CircleHelp size={18} />
-          录入操作指南
-          <ArrowUpRight size={15} />
-        </button>
-        <button className="profile" onClick={() => setTab("settings")}>
-          <div className="avatar">{prefs.operator?.slice(0, 1) || "我"}</div>
-          <div>
-            <strong>{prefs.operator || "设置操作人"}</strong>
-            <small>独立录入 · 团队协作</small>
-          </div>
-          <Settings2 size={16} />
-        </button>
-      </aside>
-      <div className="main-shell">
-        <header className="topbar">
-          <div className="breadcrumb">
-            <span>工作台</span>
-            <ChevronRight size={14} />
-            <strong>{NAV.find((n) => n[0] === tab)[2]}</strong>
-          </div>
-          <div className="topbar-right">
-            <span className="date-label">{dateLabel}</span>
-            <button
-              className={`sync-indicator ${online ? "" : "warning"}`}
-              onClick={() =>
-                hasConflict
-                  ? setModal({ type: "conflict" })
-                  : view.status === "auth"
-                    ? setTab("settings")
-                    : sync()
-              }
-            >
-              {online ? (
-                <span className="status-dot" />
-              ) : view.status === "syncing" ? (
-                <RefreshCw size={14} className="spin" />
-              ) : (
-                <WifiOff size={14} />
-              )}
-              <span>
-                {hasConflict
-                  ? "同步需核对"
-                  : view.status === "auth"
-                    ? "连接团队"
-                    : outbox.length
-                      ? `${outbox.length} 条待同步`
-                      : online
-                        ? "已同步"
-                        : "本机保存"}
-              </span>
-            </button>
-            <span className="top-avatar">
-              {prefs.operator?.slice(0, 1) || "我"}
+        )}
+        {tab === "stats" && (
+          <p>
+            共 {state.samples.length} 管，待补录空标签 {blanks} 管
+          </p>
+        )}
+        {tab === "settings" && <p>操作人、编号规则与同步设置</p>}
+      </div>
+      <div className="heading-actions">
+        {tab !== "settings" && (
+          <button className="secondary" onClick={() => exportCSV()}>
+            <Download size={16} />
+            <span>导出 CSV</span>
+          </button>
+        )}
+        {tab !== "settings" && (
+          <button className="primary" onClick={openNew}>
+            <Plus size={17} />
+            新建样本盒
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <div className={`app-shell ${embedded ? "is-embedded" : ""}`}>
+      {!embedded && (
+        <aside className="sidebar">
+          <a
+            className="brand"
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              setTab("scan");
+            }}
+          >
+            <div className="brand-symbol">
+              <Snowflake size={22} />
+            </div>
+            <strong>冻存助手</strong>
+          </a>
+          <nav aria-label="主导航">
+            {NAV.map(([id, Icon, label]) => (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={tab === id ? "nav-active" : ""}
+                aria-current={tab === id ? "page" : undefined}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+                {id === "boxes" && (
+                  <span className="nav-count">{state.boxes.length}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+          <button className="sidebar-account" onClick={() => setTab("settings")}>
+            <span className="avatar">{prefs.operator?.slice(0, 1) || "我"}</span>
+            <span className="sidebar-account-name">
+              <strong>{prefs.operator || "设置操作人"}</strong>
+              <small>{online ? "已连接团队" : "本机录入"}</small>
             </span>
-          </div>
-        </header>
-        <main>
-          <div className="page-heading">
-            <div>
-              <div className="eyebrow">
-                {tab === "scan"
-                  ? "SCAN. PLACE. KEEP."
-                  : tab === "boxes"
-                    ? "EVERY SAMPLE, IN PLACE."
-                    : tab === "stats"
-                      ? "YOUR WORK, AT A GLANCE."
-                      : "READY FOR THE COLD ROOM."}
+            <Settings2 size={16} />
+          </button>
+        </aside>
+      )}
+      <div className="main-shell">
+        {!embedded && (
+          <header className="topbar">
+            {active && tab === "scan" ? (
+              <button
+                className="topbar-box"
+                onClick={() => setTab("boxes")}
+                title="切换样本盒"
+              >
+                <Box size={16} />
+                <strong>{active.name}</strong>
+                <span className="topbar-progress">
+                  {samples.length} / {boxTotal}
+                </span>
+                <ChevronDown size={15} />
+              </button>
+            ) : (
+              <div className="topbar-brand">
+                <Snowflake size={16} />
+                <strong>冻存助手</strong>
               </div>
-              <h1>
-                {tab === "scan"
-                  ? "快速录入"
-                  : tab === "boxes"
-                    ? "已录盒子"
-                    : tab === "stats"
-                      ? "数据统计"
-                      : "工作设置"}
-                <span className="heading-dot">.</span>
-              </h1>
-              <p>
-                {tab === "scan"
-                  ? "扫码识别，依次入盒。让样本整理更有序。"
-                  : tab === "boxes"
-                    ? "点开盒图查看管号，输入部分号码快速定位。"
-                    : tab === "stats"
-                      ? "查看整理进度、录入方式与团队工作量。"
-                      : "设置你的工作身份与录入偏好。"}
-              </p>
+            )}
+            <div className="topbar-actions">
+              <span className="topbar-operator">
+                {prefs.operator || "未设置操作人"}
+              </span>
+              <button
+                className={`sync-indicator ${online ? "" : "warning"}`}
+                onClick={openSync}
+              >
+                {syncIcon}
+                <span>{syncLabel}</span>
+              </button>
             </div>
-            <div className="heading-actions">
-              {tab !== "settings" && (
-                <button
-                  className="secondary"
-                  aria-label="导出数据"
-                  onClick={() => exportCSV()}
-                >
-                  <Download size={16} />
-                  <span>导出数据</span>
-                </button>
-              )}
-              {tab !== "settings" && (
-                <button className="primary" onClick={openNew}>
-                  <Plus size={17} />
-                  新建样本盒
-                </button>
-              )}
-            </div>
-          </div>
+          </header>
+        )}
+        <main>
+          {heading}
           {hasConflict && (
             <div className="banner danger">
               <CircleAlert size={18} />
-              <span>记录保存在本机，但同步需要核对：{view.error}</span>
+              <span>记录已保存在本机，但同步需要核对：{view.error}</span>
               <button onClick={() => setModal({ type: "conflict" })}>
                 立即处理
                 <ArrowRight size={16} />
@@ -511,422 +535,332 @@ export default function App() {
               <button onClick={() => setTab("settings")}>去连接</button>
             </div>
           )}
+          {embedded && tab !== "scan" && (
+            <button className="text-button embedded-back" onClick={() => setTab("scan")}>
+              <ArrowLeft size={16} />
+              返回录入
+            </button>
+          )}
           {tab === "scan" && (
-            <>
-              <div className="stat-strip">
-                <Stat
-                  icon={Tag}
-                  label="已录入样本"
-                  value={state.samples.length}
-                  unit="管"
-                  note="全部样本记录"
-                />
-                <Stat
-                  icon={PackageCheck}
-                  label="已完成盒子"
-                  value={filled}
-                  unit="盒"
-                  note={`共 ${state.boxes.length} 个样本盒`}
-                />
-                <Stat
-                  icon={CircleAlert}
-                  label="空标签待核对"
-                  value={blanks}
-                  unit="管"
-                  note={blanks ? "可在格位中补录编号" : "保持每一管信息完整"}
-                  amber
-                />
-                <Stat
-                  icon={CloudUpload}
-                  label="同步状态"
-                  value={outbox.length}
-                  unit="条待同步"
-                  note={online ? "记录已保存至共享服务" : "本机记录持续保存"}
-                />
-              </div>
-              {mode === "voice" ? (
-                <div className="voice-workspace">
-                  <InputModes mode={mode} onChange={setMode} />
-                  <VoiceRecorder
-                    key={active?.id || "new"}
-                    box={active}
-                    samples={samples}
-                    next={next}
-                    owned={owned}
-                    blocked={!!modal || hasConflict}
-                    busy={busy}
-                    onRecord={(code, target) =>
-                      record(code, "voice", "", {}, target)
-                    }
-                    onNew={openNew}
-                    onBoxes={() => setTab("boxes")}
-                    initialLanguage={prefs.voiceLang || "zh-CN"}
-                    onLanguageChange={(voiceLang) => setPrefs({ voiceLang })}
-                    onCell={openCell}
-                  />
-                </div>
+            <div className={`scan-page ${active ? "" : "is-empty"}`}>
+              {embedded && active && <div className="scan-embedded-bar">{boxBar}</div>}
+              {!active ? (
+                <section className="empty-state empty-scan">
+                  <div className="empty-state-icon">
+                    <Box size={24} />
+                  </div>
+                  <h2>还没有进行中的样本盒</h2>
+                  <p>新建样本盒后开始扫码录入；已有样本盒可继续录入。</p>
+                  <div className="empty-state-actions">
+                    <button className="primary" onClick={openNew}>
+                      <Plus size={18} />
+                      新建样本盒
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() => setTab("boxes")}
+                    >
+                      选择已有盒
+                    </button>
+                  </div>
+                </section>
               ) : (
-                <div className="scan-layout compact-scan-layout">
-                  <section className="panel scanner-panel">
-                    <div className="panel-heading">
-                      <div className="section-title">
-                        <span className="step-badge">01</span>
-                        <h2>识别样本</h2>
-                      </div>
-                      <div className="scanner-heading-actions">
-                        <Pill tone="neutral">
-                          <span className="tiny-dot" />
-                          {mode === "handwriting"
-                            ? "识别后确认"
-                            : prefs.auto
-                              ? "连续录入"
-                              : "确认录入"}
-                        </Pill>
+                <>
+                  {!owned && (
+                    <div className="banner warning">
+                      <LockKeyhole size={18} />
+                      <span>
+                        本盒由 {active.operator} 的设备创建，当前只能查看。请新建自己的样本盒继续录入。
+                      </span>
+                      <button onClick={() => setTab("boxes")}>选择其他盒</button>
+                    </div>
+                  )}
+                  {(next === null || active.completedAt) && (
+                    <div className="banner">
+                      <PackageCheck size={18} />
+                      <span>
+                        本盒已录满 {boxTotal} 管。核对实物后新建下一盒，或导出本盒记录。
+                      </span>
+                      <button onClick={openNew}>新建下一盒</button>
+                    </div>
+                  )}
+                  {mode === "voice" ? (
+                    <div className="scan-voice-block">
+                      <InputModes mode={mode} onChange={setMode} />
+                      <div className="voice-workspace">
+                      <VoiceRecorder
+                        key={active?.id || "new"}
+                        box={active}
+                        samples={samples}
+                        next={next}
+                        owned={owned}
+                        blocked={!!modal || hasConflict}
+                        busy={busy}
+                        onRecord={(code, target) =>
+                          record(code, "voice", "", {}, target)
+                        }
+                        onNew={openNew}
+                        onBoxes={() => setTab("boxes")}
+                        initialLanguage={prefs.voiceLang || "zh-CN"}
+                        onLanguageChange={(voiceLang) => setPrefs({ voiceLang })}
+                        onCell={openCell}
+                      />
                       </div>
                     </div>
-                    <InputModes mode={mode} onChange={setMode} />
-                    <Scanner
-                      mode={mode}
-                      contextKey={`${active?.id || ""}:${next}`}
-                      disabled={
-                        !active ||
-                        !owned ||
-                        next === null ||
-                        busy ||
-                        !!modal ||
-                        hasConflict
-                      }
-                      onDetected={detect}
-                      onRecognized={(lines) =>
-                        setModal({
-                          type: "confirm",
-                          code: lines[0].text,
-                          source: "handwriting",
-                          lines,
-                        })
-                      }
-                      ocr={canRecognizeText}
-                      onError={(msg) => notify(msg, "error")}
-                      auto={prefs.auto}
-                      actions={
-                        <div className="scan-actions">
-                          <button
-                            className="blank-button"
-                            disabled={
-                              !active ||
-                              !owned ||
-                              next === null ||
-                              busy ||
-                              hasConflict
-                            }
-                            onClick={() => record(null, "blank")}
-                          >
-                            <Tag size={19} />
-                            <span>空标签</span>
-                          </button>
-                          <button
-                            className="undo-button"
-                            disabled={
-                              !samples.length || !owned || busy || hasConflict
-                            }
-                            onClick={() =>
-                              setModal({
-                                type: "undo",
-                                sample: samples.at(-1),
-                                box: active,
-                              })
-                            }
-                          >
-                            <Undo2 size={18} />
-                            撤销上一管
-                          </button>
-                        </div>
-                      }
-                      manualAction={
-                        <button
-                          className="mobile-manual"
+                  ) : (
+                    <>
+                      <div className="scan-layout">
+                        <div className="scan-camera-col">
+                      <InputModes mode={mode} onChange={setMode} />
+                      <section className="camera-panel">
+                        <Scanner
+                          mode={mode}
+                          contextKey={`${active?.id || ""}:${next}`}
                           disabled={
                             !active ||
                             !owned ||
                             next === null ||
                             busy ||
+                            !!modal ||
                             hasConflict
+                          }
+                          onDetected={detect}
+                          onRecognized={(lines) =>
+                            setModal({
+                              type: "confirm",
+                              code: lines[0].text,
+                              source: "handwriting",
+                              lines,
+                            })
+                          }
+                          ocr={canRecognizeText}
+                          onError={(msg) => notify(msg, "error")}
+                          auto={prefs.auto}
+                        />
+                      </section>
+                      {mode === "handwriting" && (
+                        <p className="ocr-note">
+                          <CircleAlert size={14} />
+                          {canRecognizeText
+                            ? "将编号对准取景框，识别后核对再确认入格。"
+                            : "文字识别尚未连接，可先手动输入编号。"}
+                        </p>
+                      )}
+                        </div>
+                        <div className="scan-side-col">
+                      <div
+                        className="scan-info"
+                        aria-live="polite"
+                        aria-atomic="true"
+                      >
+                        <div className="scan-info-count">
+                          <span>已记录</span>
+                          <b>
+                            {samples.length}
+                            <small> / {boxTotal} 管</small>
+                          </b>
+                        </div>
+                        <div>
+                          <span>当前</span>
+                          <b>
+                            {lastSample
+                              ? slotLabel(lastSample.slot, active.cols)
+                              : "—"}
+                          </b>
+                        </div>
+                        <div>
+                          <span>待录</span>
+                          <b>
+                            {next === null
+                              ? "已录满"
+                              : slotLabel(next, active.cols)}
+                          </b>
+                        </div>
+                        <div className="scan-info-last">
+                          <span>最近编号</span>
+                          <b>
+                            {lastSample
+                              ? (lastSample.code ?? "空标签 · 待补录")
+                              : "—"}
+                          </b>
+                        </div>
+                      </div>
+                      <div className="scan-action-row">
+                        <button
+                          className="secondary"
+                          disabled={
+                            !owned || next === null || busy || hasConflict
+                          }
+                          onClick={() => record(null, "blank")}
+                        >
+                          <Tag size={18} />
+                          空标签
+                        </button>
+                        <button
+                          className="secondary"
+                          disabled={
+                            !samples.length || !owned || busy || hasConflict
                           }
                           onClick={() =>
                             setModal({
-                              type: "confirm",
-                              code: "",
-                              source: "manual",
+                              type: "undo",
+                              sample: lastSample,
+                              box: active,
                             })
                           }
+                        >
+                          <Undo2 size={18} />
+                          撤销上一管
+                        </button>
+                        <button
+                          className="text-button"
+                          aria-expanded={manualOpen}
+                          disabled={!owned || next === null || busy || hasConflict}
+                          onClick={() => {
+                            const nextOpen = !manualOpen;
+                            setManualOpen(nextOpen);
+                            if (nextOpen)
+                              requestAnimationFrame(() => {
+                                manualInput.current?.focus();
+                                manualInput.current?.scrollIntoView({
+                                  block: "nearest",
+                                });
+                              });
+                          }}
                         >
                           <PencilLine size={16} />
                           手动输入
                         </button>
-                      }
-                    />
-                    {mode === "handwriting" && (
-                      <p className="ocr-note">
-                        <CircleAlert size={14} />
-                        {canRecognizeText
-                          ? "文字对准后自动识别，核对编号后确认入格。"
-                          : "文字识别尚未连接，可先手动输入。"}
-                      </p>
-                    )}
-                    <form
-                      className="manual-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (manual.trim()) record(manual.trim(), "manual");
-                      }}
-                    >
-                      <label htmlFor="manual-code">
-                        也可以手动输入编号 <span>保留前导零及原始字符</span>
-                      </label>
-                      <div className="input-action">
-                        <input
-                          ref={manualInput}
-                          id="manual-code"
-                          value={manual}
-                          onChange={(e) => setManual(e.target.value)}
-                          placeholder="输入样本编号，回车录入"
-                          autoComplete="off"
-                          autoCapitalize="off"
-                          maxLength={120}
-                          disabled={
-                            !active ||
-                            !owned ||
-                            next === null ||
-                            busy ||
-                            hasConflict
-                          }
-                        />
-                        <button
-                          type="submit"
-                          className="primary"
-                          disabled={
-                            !manual.trim() ||
-                            busy ||
-                            hasConflict ||
-                            !owned ||
-                            next === null
-                          }
+                      </div>
+                      {manualOpen && (
+                        <form
+                          className="manual-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (manual.trim()) record(manual.trim(), "manual");
+                          }}
                         >
-                          <ArrowRight size={20} />
-                          <span className="sr-only">录入编号</span>
-                        </button>
-                      </div>
-                    </form>
-                    <div className="hint">
-                      <CheckCheck size={15} />
-                      <span>
-                        每管即时保存{prefs.sound ? " · 成功提示音" : ""} ·
-                        自动切换下一格
-                      </span>
-                    </div>
-                  </section>
-                  <section className="panel placement-panel">
-                    <div className="panel-heading">
-                      <div className="section-title">
-                        <span className="step-badge">02</span>
-                        <h2>盒内位置</h2>
+                          <label htmlFor="manual-code">
+                            输入样本编号
+                            <span>保留前导零与原始字符</span>
+                          </label>
+                          <div className="input-action">
+                            <input
+                              ref={manualInput}
+                              id="manual-code"
+                              value={manual}
+                              onChange={(e) => setManual(e.target.value)}
+                              onFocus={(e) =>
+                                e.currentTarget.scrollIntoView({
+                                  block: "nearest",
+                                })
+                              }
+                              placeholder="输入编号后按回车录入"
+                              autoComplete="off"
+                              autoCapitalize="off"
+                              maxLength={120}
+                              disabled={
+                                !owned || next === null || busy || hasConflict
+                              }
+                            />
+                            <button
+                              type="submit"
+                              className="primary"
+                              disabled={
+                                !manual.trim() ||
+                                busy ||
+                                hasConflict ||
+                                !owned ||
+                                next === null
+                              }
+                            >
+                              <ArrowRight size={18} />
+                              <span className="sr-only">录入编号</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                        </div>
                       </div>
                       <button
-                        className="text-button"
-                        onClick={() => setTab("boxes")}
+                        className="map-toggle"
+                        aria-expanded={mapOpen}
+                        onClick={() => setMapOpen((open) => !open)}
                       >
-                        切换盒子
-                        <ChevronRight size={15} />
+                        <LayoutGrid size={16} />
+                        <span>{mapOpen ? "收起盒图" : "展开盒图"}</span>
+                        <span className="map-toggle-meta">
+                          {active.rows} × {active.cols} ·{" "}
+                          {lastSample
+                            ? `当前 ${slotLabel(lastSample.slot, active.cols)}`
+                            : `待录 ${slotLabel(next ?? 0, active.cols)}`}
+                        </span>
+                        <ChevronDown
+                          size={16}
+                          className={`map-toggle-chevron ${mapOpen ? "is-open" : ""}`}
+                        />
                       </button>
-                    </div>
-                    {active ? (
-                      <>
-                        <div className="box-summary">
-                          <div className="box-icon">
-                            <Box size={21} />
+                      {mapOpen && (
+                        <section className="box-map panel">
+                          <div className="box-map-head">
+                            <span>左上角为 A1，从左至右逐行填满</span>
+                            <button
+                              className="text-button"
+                              onClick={() =>
+                                setModal({
+                                  type: "viewbox",
+                                  box: active,
+                                  focusSlot: lastSample?.slot,
+                                })
+                              }
+                            >
+                              <LayoutGrid size={14} />
+                              放大盒图
+                            </button>
                           </div>
-                          <div>
-                            <h3>{active.name}</h3>
-                            <p>
-                              {active.rows} × {active.cols} 格 ·{" "}
-                              {active.operator}
-                            </p>
-                          </div>
-                          <Pill tone={active.completedAt ? "green" : "neutral"}>
-                            {active.completedAt ? "已装满" : "录入中"}
-                          </Pill>
-                          <button
-                            className="rack-switch text-button"
-                            onClick={() => setTab("boxes")}
-                            aria-label="切换盒子"
-                          >
-                            换盒
-                            <ChevronRight size={14} />
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="box-summary">
-                          <div className="box-icon">
-                            <Box size={21} />
-                          </div>
-                          <div>
-                            <h3>准备好第一盒</h3>
-                            <p>默认 9 × 9 格，可自定义尺寸</p>
-                          </div>
-                        </div>
-                        <button className="primary start-box" onClick={openNew}>
-                          <Plus size={16} />
-                          开始第一盒
-                        </button>
-                      </>
-                    )}
-                    <div className="grid-topline">
-                      <span>
-                        <span className="orientation-mark" />
-                        盒盖标记朝上 · 左上角为 A1
-                      </span>
-                      <span>
-                        {active ? `${active.rows} × ${active.cols}` : "9 × 9"}
-                      </span>
-                    </div>
-                    <div className="rack-layout">
-                      <BoxGrid
-                        box={active}
-                        fit={{ height: 300, cell: 32 }}
-                        samples={samples}
-                        next={active ? next : 0}
-                        current={samples.at(-1)?.slot}
-                        onCell={active ? openCell : undefined}
-                      />
-                      <aside
-                        className="rack-readout"
-                        aria-live="polite"
-                        aria-atomic="true"
-                      >
-                        <div className="coordinate-current">
-                          <span>当前</span>
-                          <strong>
-                            {samples.length
-                              ? slotLabel(samples.at(-1).slot, active.cols)
-                              : "—"}
-                          </strong>
-                          <small>
-                            {samples.length
-                              ? `第 ${samples.length} 管`
-                              : "待录入"}
-                          </small>
-                        </div>
-                        <div className="coordinate-next">
-                          <span>{next === null ? "状态" : "待录"}</span>
-                          <b>
-                            {next === null
-                              ? "已满"
-                              : slotLabel(next, active?.cols || 9)}
-                          </b>
-                        </div>
-                        <div className="rack-capacity">
-                          <b>
-                            {samples.length}
+                          <BoxGrid
+                            box={active}
+                            fit={{ height: 320, cell: 32 }}
+                            samples={samples}
+                            next={next}
+                            current={lastSample?.slot}
+                            onCell={openCell}
+                          />
+                          <div className="grid-legend">
                             <span>
-                              {" "}
-                              / {active ? active.rows * active.cols : 81}
+                              <i className="legend-current" />
+                              当前
                             </span>
-                          </b>
-                          <small>已保存</small>
-                        </div>
-                      </aside>
-                    </div>
-                    {samples.length > 0 && (
-                      <div
-                        className={`rack-last-sample${samples.at(-1).code == null ? " is-blank" : ""}`}
-                      >
-                        <span>已录编号</span>
-                        <Check size={14} />
-                        <b>{samples.at(-1).code ?? "空标签 · 待补录"}</b>
-                      </div>
-                    )}
-                    <div className="grid-legend">
-                      <span>
-                        <i className="legend-current" />
-                        当前
-                      </span>
-                      <span>
-                        <i className="legend-filled" />
-                        已录入
-                      </span>
-                      <span>
-                        <i className="legend-blank" />
-                        空标签
-                      </span>
-                      <span>
-                        <i className="legend-next" />
-                        待录
-                      </span>
-                    </div>
-                    {active && (
-                      <button
-                        className="rack-view-button"
-                        onClick={() =>
-                          setModal({
-                            type: "viewbox",
-                            box: active,
-                            focusSlot: samples.at(-1)?.slot,
-                          })
-                        }
-                      >
-                        <LayoutGrid size={14} />
-                        放大盒图
-                      </button>
-                    )}
-                    <div className="box-progress">
-                      <div>
-                        <span>装盒进度</span>
-                        <b>
-                          {samples.length}
-                          <span>
-                            {" "}
-                            / {active ? active.rows * active.cols : 81} 管
-                          </span>
-                        </b>
-                      </div>
-                      <progress
-                        max={active ? active.rows * active.cols : 81}
-                        value={samples.length}
-                      />
-                    </div>
-                    {active?.completedAt && (
-                      <button className="primary full-width" onClick={openNew}>
-                        新建下一盒
-                        <ArrowRight size={16} />
-                      </button>
-                    )}
-                  </section>
-                </div>
+                            <span>
+                              <i className="legend-filled" />
+                              已录入
+                            </span>
+                            <span>
+                              <i className="legend-blank" />
+                              空标签
+                            </span>
+                            <span>
+                              <i className="legend-next" />
+                              待录
+                            </span>
+                          </div>
+                          <div className="box-progress">
+                            <div>
+                              <span>装盒进度</span>
+                              <b>
+                                {samples.length}
+                                <span> / {boxTotal} 管</span>
+                              </b>
+                            </div>
+                            <progress max={boxTotal} value={samples.length} />
+                          </div>
+                        </section>
+                      )}
+                    </>
+                  )}
+                </>
               )}
-              <section className="panel recent-panel">
-                <div className="panel-heading">
-                  <div className="section-title">
-                    <h2>最近录入</h2>
-                    <span className="count-badge">{samples.length}</span>
-                  </div>
-                  <span className="subtle">
-                    {active
-                      ? `${active.name} · 最近 6 管`
-                      : "录入后自动显示记录"}
-                  </span>
-                </div>
-                <SampleTable
-                  samples={samples.slice(-6).reverse()}
-                  state={state}
-                  pendingIds={pendingIds}
-                  onSelect={(s) =>
-                    setModal({ type: "sample", sample: s, box: active })
-                  }
-                />
-              </section>
-            </>
+            </div>
           )}
           {tab === "boxes" && (
             <BoxLibrary
@@ -939,46 +873,47 @@ export default function App() {
                 setModal({ type: "viewbox", box, focusSlot })
               }
               onNew={openNew}
+              heading={embedded}
             />
           )}
           {tab === "stats" && (
-            <>
-              <div className="stat-strip">
+            <div className="stats-page">
+              <section className="metrics">
                 <Stat
                   icon={Tag}
                   label="累计录入"
                   value={state.samples.length}
                   unit="管"
-                  note="含空标签样本"
+                  note={`今日 ${todayCount} 管`}
                 />
                 <Stat
                   icon={Box}
-                  label="样本盒总数"
+                  label="样本盒"
                   value={state.boxes.length}
                   unit="盒"
-                  note={`${filled} 盒已完成`}
+                  note={`${filled} 盒已录满`}
                 />
                 <Stat
                   icon={CircleAlert}
-                  label="待核对样本"
+                  label="待补录空标签"
                   value={blanks}
                   unit="管"
-                  note="空标签待补录"
-                  amber
+                  note={blanks ? "在样本盒中补录编号" : "无待补录"}
+                  amber={blanks > 0}
                 />
                 <Stat
                   icon={Users}
-                  label="参与操作人"
+                  label="操作人"
                   value={new Set(state.boxes.map((b) => b.operator)).size}
                   unit="人"
-                  note="按操作人姓名统计"
+                  note="按样本盒统计"
                 />
-              </div>
-              <div className="stats-layout">
-                <section className="panel chart-panel">
+              </section>
+              <div className="stats-grid">
+                <section className="panel">
                   <div className="panel-heading">
                     <h2>录入方式</h2>
-                    <Pill tone="neutral">累计</Pill>
+                    <span className="subtle">共 {state.samples.length} 管</span>
                   </div>
                   {Object.entries(SOURCE).map(([key, label]) => {
                     const n = state.samples.filter(
@@ -1005,66 +940,71 @@ export default function App() {
                     );
                   })}
                   <p className="footnote">
-                    手写编号需确认后入库；空标签计入占用格位。
+                    手写编号需核对后入格；空标签计入已占用格位。
                   </p>
                 </section>
-                <section className="panel chart-panel">
+                <section className="panel">
                   <div className="panel-heading">
-                    <h2>团队进度</h2>
-                    <Users size={19} />
+                    <h2>按操作人</h2>
+                    <Users size={18} />
                   </div>
-                  {[...new Set(state.boxes.map((b) => b.operator))].map(
-                    (name) => (
-                      <div className="team-row" key={name}>
-                        <div className="avatar">{name.slice(0, 1)}</div>
-                        <div>
-                          <strong>{name}</strong>
-                          <small>
-                            {
-                              state.boxes.filter(
-                                (b) => b.operator === name && b.completedAt,
-                              ).length
-                            }{" "}
-                            盒已完成
-                          </small>
+                  {(() => {
+                    const counts = new Map();
+                    state.samples.forEach((s) => {
+                      counts.set(s.operator, (counts.get(s.operator) || 0) + 1);
+                    });
+                    const rows = [...counts.entries()].sort(
+                      (a, b) => b[1] - a[1],
+                    );
+                    const max = rows[0]?.[1] || 0;
+                    return rows.length ? (
+                      rows.map(([name, count]) => (
+                        <div className="operator-row" key={name}>
+                          <span className="avatar">{name.slice(0, 1)}</span>
+                          <div className="operator-row-main">
+                            <div>
+                              <strong>{name}</strong>
+                              <b>{count} 管</b>
+                            </div>
+                            <div className="bar-track">
+                              <i
+                                style={{
+                                  width: `${max ? (count / max) * 100 : 0}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
                         </div>
-                        <b>
-                          {
-                            state.samples.filter((s) => s.operator === name)
-                              .length
-                          }
-                          <small> 管</small>
-                        </b>
-                      </div>
-                    ),
-                  )}
-                  {!state.boxes.length && (
-                    <Empty text="开始录入后，这里会显示团队进度" />
-                  )}
-                  <p className="footnote">
-                    连接同一个共享服务，即可看到各设备的记录。
-                  </p>
+                      ))
+                    ) : (
+                      <p className="footnote">
+                        建立样本盒并录入后，这里会显示各操作人的录入量。
+                      </p>
+                    );
+                  })()}
                 </section>
               </div>
-              <section className="panel recent-panel">
-                <div className="panel-heading">
-                  <h2>待补录的空标签</h2>
-                  <Pill tone="amber">{blanks} 管</Pill>
-                </div>
-                <SampleTable
-                  samples={state.samples.filter((s) => s.code === null)}
-                  state={state}
-                  pendingIds={pendingIds}
-                  onSelect={(s) =>
-                    setModal({
-                      type: "sample",
-                      sample: s,
-                      box: state.boxes.find((b) => b.id === s.boxId),
-                    })
-                  }
-                />
-              </section>
-            </>
+              {blanks > 0 && (
+                <section className="panel">
+                  <div className="panel-heading">
+                    <h2>待补录空标签</h2>
+                    <Pill tone="amber">{blanks} 管</Pill>
+                  </div>
+                  <SampleTable
+                    samples={state.samples.filter((s) => s.code === null)}
+                    state={state}
+                    pendingIds={pendingIds}
+                    onSelect={(s) =>
+                      setModal({
+                        type: "sample",
+                        sample: s,
+                        box: state.boxes.find((b) => b.id === s.boxId),
+                      })
+                    }
+                  />
+                </section>
+              )}
+            </div>
           )}
           {tab === "settings" && (
             <Settings
@@ -1081,20 +1021,14 @@ export default function App() {
               owned={owned}
             />
           )}
-          <footer>
-            <span>
-              <span className="footer-mark">✳</span> CRYOKEEP{" "}
-              <span className="footer-divider">/</span> 每一管，都有迹可循
-            </span>
-            <span>本机优先保存 · 逐管有据可查</span>
-          </footer>
         </main>
       </div>
-      <nav className="mobile-nav">
+      <nav className="mobile-nav" aria-label="主导航">
         {NAV.map(([id, Icon, label]) => (
           <button
             key={id}
             className={tab === id ? "active" : ""}
+            aria-current={tab === id ? "page" : undefined}
             onClick={() => setTab(id)}
           >
             <Icon size={22} />
@@ -1124,7 +1058,7 @@ export default function App() {
             await setActive(id);
             setTab("scan");
             setModal(null);
-            notify("新盒已建立，从 A1 开始录入");
+            notify("新样本盒已建立，从 A1 开始录入");
           }}
           notify={notify}
         />
@@ -1149,18 +1083,18 @@ export default function App() {
       )}
       {modal?.type === "full" && (
         <Modal
-          title="这一盒，整理完成！"
+          title="本盒已录满"
           subtitle={`${modal.box.name} · ${modal.box.rows * modal.box.cols} 管已保存到本机`}
           onClose={() => setModal(null)}
         >
           <div className="completed-illustration">
-            <PackageCheck size={56} />
+            <PackageCheck size={40} />
           </div>
           <p className="modal-copy">
-            请核对最后一管的位置，盖好盒盖并贴上盒子编号。
+            请核对最后一管的格位，盖好盒盖并贴上盒号。
             {outbox.length
-              ? "还有记录等待同步，请保持本机记录。"
-              : "记录已同步至共享服务。"}
+              ? "还有记录等待同步，请保留本机记录。"
+              : "记录已同步到共享服务。"}
           </p>
           <div className="modal-actions">
             <button className="secondary" onClick={() => exportCSV(modal.box)}>
@@ -1168,7 +1102,7 @@ export default function App() {
               导出本盒
             </button>
             <button className="primary" onClick={openNew}>
-              开始下一盒
+              新建下一盒
               <ArrowRight size={16} />
             </button>
           </div>
@@ -1271,31 +1205,31 @@ export default function App() {
       )}
       {modal?.type === "help" && (
         <Modal
-          title="冷库录入，四步完成"
-          subtitle="首次进场前，建议用一个空盒试录几管"
+          title="录入操作指南"
+          subtitle="首次使用建议先用空盒试录几管"
           onClose={() => setModal(null)}
         >
           <div className="help-steps">
             {[
               [
                 "01",
-                "认准盒子方向",
-                "盒盖标记朝上，以左上角为 A1。每个人在自己的手机上新建一盒。",
+                "认准样本盒方向",
+                "盒盖标记朝上，以左上角为 A1。每个人在自己手机上新建一盒。",
               ],
               [
                 "02",
                 "识别编号",
-                "条码模式自动录入；文字请切到「手写 / 文字」，对准后自动识别，核对并确认入格。空标签点击快捷按钮。",
+                "条码模式自动识别；文字请切到「文字」，对准后核对再确认入格；空标签点快捷按钮。",
               ],
               [
                 "03",
                 "按提示放管",
-                "听到成功提示音后，放入网格中最亮的当前格。右侧显示当前坐标，虚线加号是待录格；空标签以琥珀色和问号标记。",
+                "提示音后，放入盒图中高亮的当前格。信息条显示当前坐标与下一格。",
               ],
               [
                 "04",
                 "满盒后换盒",
-                "最后一管保存后会提示完成，贴好盒号，再新建下一盒。",
+                "最后一管保存后提示录满，贴好盒号，再新建下一盒。",
               ],
             ].map(([n, title, text]) => (
               <div key={n}>
@@ -1310,13 +1244,11 @@ export default function App() {
           <div className="info-note">
             <WifiOff size={18} />
             <p>
-              断网仍可扫码、手动和空标签录入。恢复连接后自动同步。文字识别需要连接
-              Mac 服务；请勿清除浏览器数据。
+              断网仍可扫码、手动和空标签录入，恢复连接后自动同步。文字识别需要连接服务；请勿清除浏览器数据。
             </p>
           </div>
           <button className="primary full-width" onClick={() => setModal(null)}>
-            开始整理
-            <ArrowRight size={16} />
+            关闭
           </button>
         </Modal>
       )}
@@ -1340,9 +1272,9 @@ function Stat({ icon: Icon, label, value, unit, note, amber }) {
 }
 function Empty({ text }) {
   return (
-    <div className="empty-state">
-      <ScanLine size={28} />
-      <p>{text || "还没有录入记录，开始扫描第一管吧"}</p>
+    <div className="empty-state empty-inline">
+      <ScanLine size={24} />
+      <p>{text || "还没有录入记录"}</p>
     </div>
   );
 }
@@ -1355,7 +1287,7 @@ function SampleTable({ samples, state, pendingIds, onSelect }) {
         <thead>
           <tr>
             <th>样本编号</th>
-            <th>盒子 / 格位</th>
+            <th>样本盒 / 格位</th>
             <th>录入方式</th>
             <th>时间</th>
             <th>保存状态</th>
@@ -1422,7 +1354,7 @@ function NewBox({ prefs, state, onClose, onCreated, notify }) {
   return (
     <Modal
       title="新建样本盒"
-      subtitle="先填写实物盒的名称，再从 A1 开始逐行放管"
+      subtitle="先填写样本盒名称，再从 A1 开始逐行放管"
       onClose={onClose}
     >
       <form
@@ -1450,7 +1382,7 @@ function NewBox({ prefs, state, onClose, onCreated, notify }) {
         }}
       >
         <label className="field">
-          盒子名称（必填）
+          样本盒名称（必填）
           <input
             required
             autoFocus
@@ -1468,8 +1400,8 @@ function NewBox({ prefs, state, onClose, onCreated, notify }) {
           className={`name-help ${duplicateName ? "name-error" : ""}`}
         >
           {duplicateName
-            ? "这个盒名已存在，请为新盒填写不同的名称。"
-            : "每一盒都需单独命名，请与盒子上的标签保持一致。"}
+            ? "该名称已被占用，请换一个与实物标签一致的名称。"
+            : "名称需与样本盒上的标签保持一致。"}
         </p>
         <label className="field">
           操作人
@@ -1502,7 +1434,7 @@ function NewBox({ prefs, state, onClose, onCreated, notify }) {
             ))}
           </select>
         </label>
-        <label className="field">盒子规格</label>
+        <label className="field">样本盒规格</label>
         <div className="size-presets">
           {[
             [9, 9],
@@ -1611,7 +1543,7 @@ function BoxDetail({
         <div className="box-detail-map">
           <div className="box-detail-caption">
             <LayoutGrid size={16} />
-            点格子查看管号<span>{box.completedAt ? "已完成" : "录入中"}</span>
+            点格子查看管号<span>{box.completedAt ? "已录满" : "录入中"}</span>
           </div>
           <BoxGrid
             box={box}
@@ -1662,11 +1594,11 @@ function BoxDetail({
           ))}
         </div>
       ) : (
-        <p className="box-detail-empty">这个盒子还没有录入样本。</p>
+        <p className="box-detail-empty">这个样本盒还没有录入样本。</p>
       )}
       <div className="box-detail-actions">
         <button className="secondary" onClick={onClose}>
-          返回盒子列表
+          返回样本盒列表
         </button>
         <button className="secondary" onClick={onExport}>
           <Download size={15} />
@@ -1897,13 +1829,14 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
   const [name, setName] = useState(prefs.operator || ""),
     [token, setToken] = useState(prefs.token || "");
   return (
-    <div className="settings-layout">
+    <div className="settings-page">
       <section className="panel settings-panel">
         <div className="panel-heading">
-          <h2>我的工作身份</h2>
-          <Users size={19} />
+          <h2>操作人</h2>
+          <Users size={18} />
         </div>
         <form
+          className="settings-form"
           onSubmit={async (e) => {
             e.preventDefault();
             await setPrefs({ operator: name.trim() });
@@ -1911,7 +1844,7 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
           }}
         >
           <label className="field">
-            操作人姓名 / 工号
+            姓名或工号
             <input
               required
               maxLength={40}
@@ -1921,42 +1854,70 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
               placeholder="录入记录会保留此姓名"
             />
           </label>
-          {!workspaceContext() && <button className="primary">保存身份</button>}
+          <p className="footnote">
+            录入记录与同步记录都会保留此姓名。
+          </p>
+          {!workspaceContext() && (
+            <button className="primary">保存操作人</button>
+          )}
         </form>
-        <div className="settings-divider" />
-        <h3>录入偏好</h3>
+      </section>
+      <section className="panel settings-panel">
+        <div className="panel-heading">
+          <h2>编号规则</h2>
+          <Tag size={18} />
+        </div>
+        <CodeRules prefs={prefs} notify={notify} />
+      </section>
+      <section className="panel settings-panel">
+        <div className="panel-heading">
+          <h2>语音与提示</h2>
+          <Mic size={18} />
+        </div>
         <Toggle
           title="条码自动入格"
-          description="识别到有效条码后立即保存；手写仍需核对"
+          description="识别到有效条码后立即保存；手写编号仍需核对。"
           checked={prefs.auto}
           onChange={(v) => setPrefs({ auto: v })}
         />
         <Toggle
           title="成功提示音"
-          description="扫码保存后播放短音；语音录入使用画面提示，避免打断收音"
+          description="保存后播放短提示音；语音录入改用画面提示。"
           checked={prefs.sound}
           onChange={(v) => setPrefs({ sound: v })}
         />
-        <div className="settings-divider" />
-        <CodeRules prefs={prefs} notify={notify} />
-        <div className="settings-divider" />
         <button className="setting-link" onClick={onHelp}>
-          <CircleHelp size={19} />
-          查看录入操作指南
+          <CircleHelp size={18} />
+          录入操作指南
           <ChevronRight size={16} />
         </button>
       </section>
       <section className="panel settings-panel">
         <div className="panel-heading">
-          <h2>团队连接与数据</h2>
-          <Wifi size={19} />
+          <h2>数据与同步</h2>
+          <Wifi size={18} />
         </div>
-        <p className="modal-copy">
-          团队成员打开同一个服务地址，各自新建样本盒。记录每 4
-          秒刷新，断网期间在本机保存。
-        </p>
+        <div className="connection-details">
+          <span>共享服务</span>
+          <b>
+            {view.status === "online"
+              ? "已连接"
+              : view.status === "auth"
+                ? "需要登录或检查团队权限"
+                : view.status === "conflict"
+                  ? "需要核对冲突"
+                  : "待连接"}
+          </b>
+          <span>本机待同步</span>
+          <b>{view.outbox.length} 条</b>
+          <span>文字识别</span>
+          <b>{view.ocr ? "已启用" : "未连接"}</b>
+          <span>设备编号</span>
+          <b>{prefs.deviceId.slice(0, 8)}</b>
+        </div>
         {!workspaceContext() && (
           <form
+            className="settings-form"
             onSubmit={async (e) => {
               e.preventDefault();
               await setPrefs({ token });
@@ -1980,71 +1941,47 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
             </button>
           </form>
         )}
-        <div className="connection-details">
-          <span>共享服务</span>
-          <b>
-            {view.status === "online"
-              ? "已连接"
-              : view.status === "auth"
-                ? "需要登录或检查团队权限"
-                : view.status === "conflict"
-                  ? "需要核对冲突"
-                  : "待连接"}
-          </b>
-          <span>本机待同步</span>
-          <b>{view.outbox.length} 条</b>
-          <span>文字识别</span>
-          <b>{view.ocr ? "Mac 本地识别已启用" : "未连接"}</b>
-          <span>设备编号</span>
-          <b>{prefs.deviceId.slice(0, 8)}</b>
+        <div className="settings-actions">
+          <button
+            className="secondary"
+            onClick={() => {
+              download(
+                `CryoKeep-完整备份-${Date.now()}.json`,
+                backup(),
+                "application/json",
+              );
+              notify("完整备份已导出，含待同步操作与修订记录");
+            }}
+          >
+            <Download size={16} />
+            导出完整备份
+          </button>
+          <button
+            className="secondary"
+            disabled={!active || !owned}
+            onClick={onLocation}
+          >
+            <MapPin size={16} />
+            {active ? "登记本盒冰箱位置" : "未选择样本盒"}
+          </button>
         </div>
-        <button
-          className="secondary full-width"
-          onClick={() => {
-            download(
-              `CryoKeep-完整备份-${Date.now()}.json`,
-              backup(),
-              "application/json",
-            );
-            notify("完整备份已导出，含待同步操作与修订记录");
-          }}
-        >
-          <Download size={16} />
-          导出完整备份
-        </button>
         <p className="footnote">
-          本机数据保存在当前浏览器中。请勿清除浏览器数据；离场前确认待同步为
-          0，并导出备份。
+          本机数据保存在当前浏览器中。离场前确认待同步为 0 条，并导出备份。
         </p>
       </section>
       <section className="panel settings-panel">
         <div className="panel-heading">
-          <h2>冰箱位置</h2>
-          <Snowflake size={20} />
+          <h2>关于</h2>
+          <CircleHelp size={18} />
         </div>
-        <p className="modal-copy">
-          先登记盒子所在的冰箱、架和层，导出表格时一并带出。现有冰箱管理系统的自动对接尚未连接。
-        </p>
-        <button
-          className="secondary"
-          disabled={!active || !owned}
-          onClick={onLocation}
-        >
-          <MapPin size={16} />
-          {active ? `登记 ${active.name} 的位置` : "请先选择样本盒"}
-        </button>
-      </section>
-      <section className="panel settings-panel">
-        <div className="panel-heading">
-          <h2>本次速度记录</h2>
-          <ScanLine size={20} />
-        </div>
-        <p className="modal-copy">
-          用于真实手机试录。仅记录本次打开后的最近 200 管，不包含样本编号。
-        </p>
-        <div className="connection-details">
-          <span>已记录操作</span>
+        <div className="settings-row">
+          <div>
+            <strong>本次速度记录</strong>
+            <p>仅记录本次打开后的最近 200 管，不包含样本编号。</p>
+          </div>
           <b>{timings.length} 次</b>
+        </div>
+        <div className="connection-details">
           <span>解码 P50 / P95</span>
           <b>
             {percentile(timings, "decodeMs", 0.5) ?? "—"} /{" "}
@@ -2070,22 +2007,14 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
           <Download size={16} />
           导出速度记录
         </button>
-        <p className="footnote">
-          解码值是成功帧的处理耗时；不包含对焦、进入画面前后的等待及人工确认。整体速度仍需实物连续试录验证。
-        </p>
-      </section>
-      <section className="panel settings-panel">
-        <div className="panel-heading">
-          <h2>手机安装</h2>
-          <Smartphone size={20} />
+        <div className="settings-row">
+          <div>
+            <strong>手机安装</strong>
+            <p>在手机浏览器打开团队 HTTPS 地址，通过菜单“添加到主屏幕”。</p>
+          </div>
         </div>
-        <p className="modal-copy">
-          在手机浏览器中打开团队的 HTTPS
-          地址，通过浏览器菜单“添加到主屏幕”，即可像 App 一样打开。
-        </p>
         <p className="footnote">
-          手机实时摄像头需要受信任的 HTTPS。当前电脑的 localhost
-          地址只能在本机预览。
+          实时摄像头需要 HTTPS 地址，localhost 只能在本机预览；文字识别需要连接团队服务。手机安装与速度记录仅用于本地核对。
         </p>
       </section>
     </div>
@@ -2119,7 +2048,7 @@ function Location({ box, onClose, notify }) {
           e.preventDefault();
           try {
             await dispatch("SET_LOCATION", { boxId: box.id, ...data });
-            notify("盒子位置已保存");
+            notify("样本盒位置已保存");
             onClose();
           } catch (err) {
             notify(err.message, "error");
@@ -2172,7 +2101,7 @@ function Conflict({ view, onClose, notify }) {
         <>
           <label className="field">
             {code === "BOX_NAME"
-              ? "更换盒子编号（请同步更换实物标签）"
+              ? "更换样本盒编号（请同步更换实物标签）"
               : "更正样本编号"}
             <input value={value} onChange={(e) => setValue(e.target.value)} />
           </label>

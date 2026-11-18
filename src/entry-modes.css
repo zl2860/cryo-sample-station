@@ -1,4 +1,9 @@
-/* Shared rack geometry: fit both axes, including 1×16 and 16×1 boxes. */
+/* ==========================================================================
+   录入 App · 盒位网格几何与语音录入
+   与 style.css 共用 DESIGN.md v2 §2.2 深色令牌。
+   ========================================================================== */
+
+/* 盒位网格：两个方向都适配，兼容 1×16 / 16×1 等规格 */
 .box-grid-wrap.fitted-grid-wrap {
   padding: 0;
   overflow: visible;
@@ -28,24 +33,24 @@
   min-height: 0;
   padding: 0;
   border-radius: 3px;
-  aspect-ratio: 1;
+  aspect-ratio: auto;
 }
 .box-grid.fitted-grid .grid-axis {
-  font-size: 13px;
+  font-size: 11px;
   line-height: var(--cell-size);
-  font-weight: 800;
-  color: #fff;
-  border-radius: 3px;
-  background: #21364c;
+  font-weight: 500;
+  color: var(--a-text-3);
+  border-radius: 2px;
+  background: none;
 }
 .box-grid.fitted-grid .slot-number {
   display: inline;
   font-size: 11px;
   line-height: 1;
-  font-weight: 700;
+  font-weight: 500;
 }
 .box-grid.fitted-grid.dense-grid .grid-axis {
-  font-size: 11px;
+  font-size: 9px;
 }
 .box-grid.fitted-grid.dense-grid .slot-number {
   font-size: 8px;
@@ -58,6 +63,8 @@
   width: 9px;
   height: 9px;
 }
+
+/* 识别模式分段控件内均分 */
 .input-modes {
   display: flex;
 }
@@ -65,458 +72,250 @@
   flex: 1;
   min-width: 0;
 }
-.compact-scan-layout {
-  grid-template-columns: minmax(240px, 0.75fr) minmax(0, 1.25fr);
-}
-.compact-scan-layout .scanner-panel .camera {
-  height: 220px;
-  min-height: 0;
-}
-.compact-scan-layout .rack-layout {
-  display: block;
-}
-.compact-scan-layout .rack-readout {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-left: 0;
-  border-top: 1px solid #29435b;
-  padding: 12px 0 0;
-  margin-top: 14px;
-}
-.compact-scan-layout .rack-readout > div {
-  padding: 0;
-  border: 0;
-}
-.compact-scan-layout .rack-capacity {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.camera-focus {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0;
-  min-width: 0;
-}
-.camera-focus .focus-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  flex-shrink: 0;
-  min-height: 38px;
-  padding: 7px 10px;
-  border: 1px solid #3b647f;
-  border-radius: 8px;
-  background: #18334a;
-  color: #eaf7ff;
-  font-size: 12px;
-  font-weight: 650;
-}
-.camera-focus > span {
-  font-size: 11px;
-  line-height: 1.5;
-  color: #bdcfe1;
-}
-.camera-focus.is-locked > span {
-  color: #8eebce;
-}
-.camera-focus.is-locked .focus-toggle {
-  border-color: #419f8e;
-  background: #103c39;
-}
-.voice-speed-note {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-  color: #c1d9e9;
-  font-size: 11px;
-}
-.voice-speed-note > span:last-child {
-  color: #90aebf;
-}
-.voice-speed-note.is-live {
-  color: #88ebce;
-}
+
+/* ------------------------------ 语音录入 -------------------------------- */
 
 .voice-workspace {
-  width: min(100%, 620px);
+  width: 100%;
+  max-width: 640px;
   margin: 0 auto;
 }
-.voice-workspace > .input-modes {
-  margin-bottom: 12px;
-}
 .voice-recorder {
-  padding: 20px;
-}
-.voice-heading,
-.voice-meta,
-.voice-bubble-heading {
+  padding: 14px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 10px;
+}
+.voice-heading {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
 }
-.voice-eyebrow {
-  color: #82e5f5;
-  font: 10px var(--mono);
-  letter-spacing: 2px;
-}
 .voice-heading h2 {
-  font-size: 19px;
-  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
   overflow-wrap: anywhere;
+}
+.voice-heading-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--a-text-3);
 }
 .voice-heading .text-button {
   flex-shrink: 0;
 }
 .voice-meta {
-  color: #c1d5e7;
-  font-size: 11px;
-  margin: 10px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--a-text-3);
 }
 .voice-meta b {
-  color: #fff;
-  font-weight: 600;
+  color: var(--a-text-2);
+  font-weight: 500;
 }
 .voice-map-stage {
   position: relative;
-  padding: 0 12px;
+  padding: 0 8px;
 }
 .voice-connector {
   position: absolute;
   inset: 0;
-  height: 100%;
   width: 100%;
+  height: 100%;
   overflow: visible;
   pointer-events: none;
   z-index: 1;
 }
 .voice-connector path {
   fill: none;
-  stroke: #70e1fa;
+  stroke: var(--a-primary);
   stroke-width: 1.5;
   stroke-linejoin: round;
 }
 .voice-connector circle {
-  fill: #a7f3ff;
+  fill: var(--a-primary);
 }
 .voice-bubble {
   position: relative;
   z-index: 2;
-  border: 1px solid #3796af;
-  border-left: 3px solid #76e4ff;
-  background: linear-gradient(115deg, #143c51, #102737);
-  border-radius: 12px;
+  margin-top: 16px;
   padding: 12px;
-  margin: 28px -12px 0;
+  border: 1px solid var(--a-border);
+  border-radius: var(--a-radius);
+  background: var(--a-surface-2);
 }
 .voice-bubble-heading {
-  justify-content: flex-start;
+  display: flex;
+  align-items: baseline;
   gap: 8px;
 }
 .voice-bubble-heading > strong {
-  font: 800 23px var(--mono);
-  color: #9eeeff;
+  font-family: var(--a-mono);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--a-primary);
 }
 .voice-bubble-heading > span {
-  font-size: 11px;
-  color: #d5e7f7;
+  font-size: 12px;
+  color: var(--a-text-3);
 }
 .voice-bubble-heading > b {
   margin-left: auto;
-  font-size: 11px;
-  color: #a7efdb;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--a-text-2);
+}
+.voice-bubble-heading > b.is-listening {
+  color: var(--a-success);
 }
 .voice-bubble-heading .is-listening::before {
   content: "";
   display: inline-block;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: #80efd5;
   margin-right: 5px;
-  box-shadow: 0 0 7px #80efd5;
+  border-radius: 50%;
+  background: var(--a-success);
+  vertical-align: middle;
 }
 .voice-code {
-  font: 750 clamp(23px, 6vw, 32px)/1.3 var(--mono);
-  color: #fff;
+  margin-top: 8px;
+  font-family: var(--a-mono);
+  font-size: clamp(22px, 6vw, 30px);
+  line-height: 1.3;
+  color: var(--a-text);
   overflow-wrap: anywhere;
-  margin-top: 9px;
 }
 .voice-code.is-empty {
-  color: #e1eff9;
   font-family: inherit;
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--a-text-2);
 }
 .voice-code-input {
   width: 100%;
-  font: 700 24px var(--mono);
-  margin-top: 9px;
-  padding: 8px;
-  border: 1px solid #80dbed;
-  background: #0a1b2b;
-  color: #fff;
+  height: 48px;
+  margin-top: 8px;
+  font-family: var(--a-mono);
+  font-size: 22px;
 }
 .voice-transcript {
-  font-size: 10px;
-  color: #c3dce9;
   margin-top: 6px;
+  font-size: 12px;
+  color: var(--a-text-3);
   overflow-wrap: anywhere;
 }
 .voice-reading-hint {
-  font-size: 10px;
-  color: #b7d2e2;
   margin-top: 6px;
-  line-height: 1.5;
-}
-.voice-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1.3fr;
-  gap: 9px;
-  padding: 10px 0;
-  position: sticky;
-  bottom: 10px;
-  background: #111e2ef2;
-  z-index: 4;
-  border-radius: 12px;
-}
-.voice-actions button {
-  min-height: 54px;
-  font-size: 16px;
-  font-weight: 700;
-  gap: 7px;
-  padding: 10px 6px;
-}
-.voice-controls {
-  display: flex;
-  gap: 10px;
-  align-items: stretch;
-  margin-top: 2px;
-}
-.voice-controls > button {
-  flex: 1;
-  min-height: 42px;
-}
-.voice-controls select {
-  height: 100%;
-  width: 139px;
-  padding: 8px;
-  color: #fff;
-  border: 1px solid #36536b;
-  border-radius: 8px;
-  background: #14263a;
   font-size: 12px;
-}
-.voice-start {
-  width: 100%;
-  min-height: 46px;
+  line-height: 1.5;
+  color: var(--a-text-3);
 }
 .voice-warning {
   display: flex;
-  gap: 5px;
-  font-size: 12px;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 12.5px;
   line-height: 1.5;
-  color: #ffd494;
-  margin: 8px 0 0;
+  color: #fcd34d;
 }
 .voice-warning svg {
   flex-shrink: 0;
 }
-.voice-footnote {
-  font-size: 10px;
-  color: #a7becf;
-  margin: 10px 0 0;
-  text-align: center;
+.voice-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  gap: 8px;
+  padding: 8px 0;
+  background: var(--a-surface);
+}
+.voice-actions button {
+  min-height: 48px;
+  font-size: 15px;
+}
+.voice-controls {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.voice-controls > button {
+  flex: 1;
+  min-height: 44px;
+}
+.voice-controls select {
+  height: 44px;
+  width: 140px;
+  padding: 0 10px;
+}
+.voice-controls label {
+  flex-shrink: 0;
+}
+.voice-start {
+  width: 100%;
+  min-height: 44px;
+}
+.voice-speed-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--a-text-3);
+}
+.voice-speed-note.is-live {
+  color: var(--a-success);
 }
 .voice-last {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  font-size: 11px;
-  color: #9bdacb;
-  margin: 8px 0 0;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--a-text-2);
 }
 .voice-last b {
-  color: #eaf7ff;
+  font-weight: 500;
+  color: var(--a-text);
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 940px) {
+  .voice-actions {
+    bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+}
+
 @media (max-width: 720px) {
-  .input-modes button {
-    font-size: 12px;
-    padding: 8px 4px;
-    gap: 5px;
-    min-height: 46px;
-  }
-  .input-modes button svg {
-    width: 16px;
-    height: 16px;
-  }
-  .compact-scan-layout {
-    grid-template-columns: 116px minmax(0, 1fr);
-    gap: 8px;
-  }
-  .compact-scan-layout .scanner-panel .camera {
-    grid-column: 1;
-    grid-row: 2;
-    height: 134px;
-    min-height: 0;
-  }
-  .compact-scan-layout .camera-idle {
-    padding: 24px 6px 10px;
-  }
-  .compact-scan-layout .camera-idle h3 {
-    font-size: 10px;
-    line-height: 1.5;
-  }
-  .compact-scan-layout .camera-idle p,
-  .compact-scan-layout .camera-symbol {
-    display: none;
-  }
-  .compact-scan-layout .camera-start {
-    min-height: 34px;
-    padding: 6px;
-    gap: 4px;
-    font-size: 10px;
-    margin-top: 8px;
-  }
-  .compact-scan-layout .camera-start svg {
-    width: 13px;
-    height: 13px;
-  }
-  .compact-scan-layout .camera-mode {
-    display: none;
-  }
-  .compact-scan-layout .camera-bottom {
-    justify-content: flex-end;
-  }
-  .compact-scan-layout .camera-bottom > span {
-    display: none;
-  }
-  .compact-scan-layout .text-feedback {
-    top: 24px;
-    font-size: 9px;
-    padding: 4px;
-  }
-  .compact-scan-layout .camera-tools {
-    grid-column: 2;
-    grid-row: 2;
-    display: grid;
-    grid-template-columns: 1fr;
-    align-self: stretch;
-    gap: 8px;
-  }
-  .compact-scan-layout .camera-tools button,
-  .compact-scan-layout .camera-tools button:last-child {
-    width: 100%;
-    min-height: 54px;
-    font-size: 17px;
-  }
-  .compact-scan-layout .scan-actions {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-  .compact-scan-layout .scan-actions button {
-    min-height: 42px;
-  }
-  .compact-scan-layout .camera-utilities {
-    grid-column: 1 / -1;
-    grid-row: 4;
-  }
-  .compact-scan-layout .camera-utilities button {
-    min-height: 32px;
-  }
-  .compact-scan-layout .camera-utilities .microcopy {
-    font-size: 9px;
-  }
-  .compact-scan-layout .placement-panel {
-    grid-column: 1 / -1;
-    grid-row: 6;
-    padding: 12px;
-  }
-  .compact-scan-layout .camera-focus {
-    grid-column: 1 / -1;
-    grid-row: 5;
-    padding: 0 0 3px;
-  }
-  .compact-scan-layout .scanner-panel .ocr-note {
-    grid-column: 1 / -1;
-    grid-row: 7;
-  }
-  .compact-scan-layout .box-summary {
-    display: flex;
-    align-items: center;
-    margin-bottom: 12px;
-    gap: 10px;
-  }
-  .compact-scan-layout .box-summary h3 {
-    font-size: 15px;
-  }
-  .compact-scan-layout .box-summary p {
-    font-size: 10px;
-  }
-  .compact-scan-layout .box-summary .rack-switch {
-    display: inline-flex;
-    margin-left: auto;
-  }
-  .compact-scan-layout .rack-readout,
-  .compact-scan-layout .rack-layout:has(.dense-grid) .rack-readout {
-    display: flex;
-    flex-direction: row;
-    margin-top: 12px;
-    padding-top: 10px;
-  }
-  .compact-scan-layout .rack-capacity {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
-  }
-  .compact-scan-layout .rack-last-sample b {
-    font-size: 22px;
-  }
-  .compact-scan-layout .grid-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    font-size: 9px;
-    margin: 10px 0 0;
-  }
-  .compact-scan-layout .rack-view-button {
-    font-size: 12px;
-    min-height: 36px;
-  }
   .voice-recorder {
     padding: 12px;
   }
-  .voice-heading h2 {
-    font-size: 16px;
-  }
-  .voice-eyebrow {
-    font-size: 8px;
-  }
-  .voice-meta {
-    margin: 8px 0 12px;
-  }
   .voice-map-stage {
-    padding-inline: 8px;
+    padding-inline: 4px;
   }
   .voice-bubble {
-    margin-inline: -8px;
+    margin-inline: -2px;
     padding: 10px;
   }
-  .voice-actions {
-    bottom: calc(72px + env(safe-area-inset-bottom));
+  .voice-actions button {
+    font-size: 14px;
+    min-height: 46px;
   }
   .voice-controls > button {
     font-size: 13px;
+  }
+  .voice-controls select {
+    width: 128px;
   }
 }
