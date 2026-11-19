@@ -21,6 +21,11 @@ import {
   Check,
   X,
   ChevronRight,
+  HelpCircle,
+  LogIn,
+  LayoutGrid,
+  WifiOff,
+  Tag,
   Image as ImageIcon,
 } from "lucide-react";
 import App from "./App";
@@ -92,6 +97,45 @@ const accountActionLabels = {
 };
 const roleHints =
   "权限说明：录入员维护自己设备创建的样本盒；库存管理员可管理整队库存；管理员可管理成员；只读成员只能查看与导出。";
+/* 手机端「使用指南」7 步，见 task-26 / docs/IOS-SWIFTUI-ADAPTATION.md §0。 */
+const guideSteps = [
+  {
+    icon: LogIn,
+    title: "登录与选择团队",
+    desc: "用团队账户登录，选择要进入的团队；没有团队时可创建团队或用邀请码加入。",
+  },
+  {
+    icon: ScanLine,
+    title: "新建样本盒并录入",
+    desc: "点顶部「开始录入」，新建样本盒后用条码、文字或语音录入编号，也可上传标签图片。",
+  },
+  {
+    icon: LayoutGrid,
+    title: "盒图、空标签与撤销",
+    desc: "盒图查看已录格位，点格位可查看或修改该管；底部操作条可切到空标签或撤销上一管。",
+  },
+  {
+    icon: Cuboid,
+    title: "录完去仓库安放",
+    desc: "在「项目仓库」新建容器，按「选样本盒 → 选起始位置 → 预览确认」三步完成顺序安放。",
+  },
+  {
+    icon: Archive,
+    title: "云端查看与导出",
+    desc: "「样本库存」可查编号、盒位、状态与库位，并导出 CSV；「订阅与用量」可导出团队数据 JSON。",
+  },
+  {
+    icon: WifiOff,
+    title: "同步与断网补传",
+    desc: "导航栏显示同步状态；断网时录入先保存在本机，联网后自动补传，待同步条数会显示在顶部。",
+  },
+  {
+    icon: Tag,
+    title: "图片标签与库位精度",
+    desc: "标签图片随样本一起保存；项目可设按格位、行、列、层区或冰箱记录库位，决定安放精度。",
+  },
+];
+
 const TEAM_KEY = "cryokeep-team";
 const pad2 = (n) => String(n).padStart(2, "0");
 const date = (value) => {
@@ -231,6 +275,123 @@ function saveCSV(state) {
   a.download = "团队样本库存.csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+/** 手机端「使用指南」底部 Sheet：内部滚动、底部 sticky、Escape/遮罩关闭、焦点管理。 */
+function GuideSheet({ onClose, onReplay }) {
+  const panel = useRef(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const bodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const timer = setTimeout(() => panel.current?.focus(), 0);
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !panel.current) return;
+      const nodes = [
+        ...panel.current.querySelectorAll(
+          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((node) => node.offsetParent !== null);
+      if (!nodes.length) return;
+      const first = nodes[0],
+        last = nodes.at(-1);
+      if (
+        event.shiftKey &&
+        (document.activeElement === first ||
+          document.activeElement === panel.current)
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = bodyOverflow;
+      // 触发元素（抽屉里的「使用指南」）在抽屉关闭后不可见，回退到顶栏菜单按钮。
+      const target =
+        previous instanceof HTMLElement &&
+        previous.isConnected &&
+        previous.offsetParent !== null
+          ? previous
+          : document.querySelector(".p-menu");
+      if (target instanceof HTMLElement) target.focus();
+    };
+  }, [onClose]);
+  return (
+    <>
+      <button
+        type="button"
+        className="p-guide-backdrop"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={onClose}
+      />
+      <section
+        className="p-guide-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="p-guide-title"
+        tabIndex={-1}
+        ref={panel}
+      >
+        <span className="p-guide-grabber" aria-hidden="true" />
+        <header className="p-guide-head">
+          <div className="p-guide-titles">
+            <h2 id="p-guide-title">使用指南</h2>
+            <p>从登录到安放，7 步了解录入流程</p>
+          </div>
+          <button
+            type="button"
+            className="p-guide-close"
+            aria-label="关闭使用指南"
+            onClick={onClose}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="p-guide-body">
+          <ol className="p-guide-steps">
+            {guideSteps.map((step, index) => {
+              const Icon = step.icon;
+              return (
+                <li className="p-guide-step" key={step.title}>
+                  <span className="p-guide-icon" aria-hidden="true">
+                    <Icon size={18} />
+                  </span>
+                  <div className="p-guide-copy">
+                    <h3>
+                      <span className="p-guide-index" aria-hidden="true">
+                        {index + 1}
+                      </span>
+                      {step.title}
+                    </h3>
+                    <p>{step.desc}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+        <footer className="p-guide-foot">
+          <button type="button" className="p-secondary" onClick={onClose}>
+            知道了
+          </button>
+          <button type="button" className="p-primary" onClick={onReplay}>
+            重新播放录入教程
+          </button>
+        </footer>
+      </section>
+    </>
+  );
 }
 export default function Portal() {
   const [boot, setBoot] = useState(null),
@@ -519,6 +680,7 @@ function Workspace({ user, initialTeam }) {
     ),
     [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState(""),
+    [guideOpen, setGuideOpen] = useState(false),
     [toast, setToast] = useState(null);
   const view = useStore();
   const autoRecorded = useRef(false);
@@ -668,6 +830,16 @@ function Workspace({ user, initialTeam }) {
     setNotice("");
     setTab("record");
     setNavOpen(false);
+  }
+  /* 重新播放录入教程：清除当前用户+设备的「已看过」标记，
+     再切到录入 tab 让 App 重新挂载并自动弹出 5 步导航教程。 */
+  function replayEntryTour() {
+    const deviceId = view.prefs?.deviceId || "device";
+    try {
+      localStorage.removeItem(`cryokeep-tour-v1:${user.id}:${deviceId}`);
+    } catch {}
+    setGuideOpen(false);
+    startRecording();
   }
   function backFromRecording() {
     setTab(returnTab);
@@ -885,6 +1057,22 @@ function Workspace({ user, initialTeam }) {
             </button>
           ))}
         </nav>
+        <button
+          type="button"
+          className="p-help-entry"
+          onClick={() => {
+            setNavOpen(false);
+            setGuideOpen(true);
+          }}
+        >
+          <HelpCircle size={18} aria-hidden="true" />
+          <span>使用指南</span>
+          <ChevronRight
+            size={16}
+            className="p-nav-chevron"
+            aria-hidden="true"
+          />
+        </button>
         <div className="p-sidebar-bottom">
           <span className="p-avatar" aria-hidden="true">
             {user.name.slice(0, 1)}
@@ -946,10 +1134,11 @@ function Workspace({ user, initialTeam }) {
             {canRecord && (
               <button
                 className={`${tab === "warehouse" ? "p-secondary" : "p-primary"} p-topbar-primary`}
+                aria-label="开始录入"
                 onClick={startRecording}
               >
                 <ScanLine size={16} />
-                开始录入
+                <span className="p-topbar-label">开始录入</span>
               </button>
             )}
           </div>
@@ -1417,6 +1606,12 @@ function Workspace({ user, initialTeam }) {
           )}
         </main>
       </div>
+      {guideOpen && (
+        <GuideSheet
+          onClose={() => setGuideOpen(false)}
+          onReplay={replayEntryTour}
+        />
+      )}
       {toast && (
         <div
           className={`p-toast ${toast.type === "error" ? "is-error" : "is-success"}`}

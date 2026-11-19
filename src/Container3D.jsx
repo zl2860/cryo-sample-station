@@ -26,6 +26,7 @@ export default function Container3D({
   selectedCol = null,
   onSelectRow,
   onSelectCol,
+  hud = null,
 }) {
   const host = useRef(),
     commands = useRef(),
@@ -166,8 +167,9 @@ export default function Container3D({
     outline.position.copy(shell.position);
     scene.add(outline);
     function label(text, x, y, z, options = {}) {
-      const scaleY = options.scale || 0.56;
-      const minWidth = options.minWidth || 240;
+      // 用户反馈 3D 文字太小：默认字号放大约 46%，并提供 minWidth 避免短文字过大
+      const scaleY = options.scale || 0.82;
+      const minWidth = options.minWidth || 200;
       const canvas = document.createElement("canvas");
       const measure = canvas.getContext("2d");
       const font =
@@ -254,18 +256,90 @@ export default function Container3D({
     );
     handle.position.set(doorWidth / 2 - 0.18, height / 2, doorZ + 0.06);
     scene.add(handle);
-    // 底面方向标识：前（门）与门对应，左右方向在 3D 空间里直接可见
-    const directionLabel = { scale: 0.62, minWidth: 160 };
+    // 画布内方向箭头：前（门）/后/左/右 + 竖直向上，箭头与文字都在场景中，
+    // 随容器一起旋转，不会随相机反向。
+    // 自绘箭头（圆柱箭头杆 + 圆锥箭头），比 ArrowHelper 的细线更清晰
+    const arrowOf = (dir, origin, length, color = 0x9db6cf) => {
+      const headLength = Math.min(0.28, length * 0.3);
+      const shaftLength = Math.max(0.08, length - headLength);
+      const group = new THREE.Group();
+      const shaft = new THREE.Mesh(
+        geo(new THREE.CylinderGeometry(0.04, 0.04, shaftLength, 10)),
+        mat(
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false,
+          }),
+        ),
+      );
+      shaft.position.y = shaftLength / 2;
+      const head = new THREE.Mesh(
+        geo(new THREE.ConeGeometry(0.12, headLength, 12)),
+        mat(
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.95,
+            depthWrite: false,
+          }),
+        ),
+      );
+      head.position.y = shaftLength + headLength / 2;
+      group.add(shaft, head);
+      group.position.copy(origin);
+      group.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        dir.clone().normalize(),
+      );
+      scene.add(group);
+      return group;
+    };
+    arrowOf(
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(0, 0.06, depth / 2 + 0.45),
+      1.05,
+      0x8fb8ff,
+    );
+    arrowOf(
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(0, 0.04, -depth / 2 - 0.45),
+      0.95,
+    );
+    arrowOf(
+      new THREE.Vector3(-1, 0, 0),
+      new THREE.Vector3(-width / 2 - 0.45, 0.04, 0),
+      0.95,
+    );
+    arrowOf(
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(width / 2 + 0.45, 0.04, 0),
+      0.95,
+    );
+    arrowOf(
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(width / 2 + 0.55, 0.05, depth / 2 + 0.55),
+      1.05,
+    );
+    const directionLabel = { scale: 0.92, minWidth: 200 };
     label(
       mode === "slot" ? "前（门）· 第 1 行" : "前（门）",
       0,
-      0.02,
-      depth / 2 + 1.25,
+      0.3,
+      depth / 2 + 1.7,
       directionLabel,
     );
-    label("后", 0, 0.02, -depth / 2 - 1.25, directionLabel);
-    label("左", -width / 2 - 1.55, 0.02, 0, directionLabel);
-    label("右", width / 2 + 1.55, 0.02, 0, directionLabel);
+    label("后", 0, 0.3, -depth / 2 - 1.7, directionLabel);
+    label("左", -width / 2 - 1.9, -0.24, 0, directionLabel);
+    label("右", width / 2 + 1.9, -0.24, 0, directionLabel);
+    label(
+      "上",
+      width / 2 + 0.55,
+      1.55,
+      depth / 2 + 0.55,
+      { scale: 0.8, minWidth: 160 },
+    );
     container.shelves.forEach((s, i) => {
       if (mode !== "slot") return;
       if (layer !== "all" && layer !== s.id) return;
@@ -396,7 +470,7 @@ export default function Container3D({
                 -width / 2 - 1.35,
                 base + 0.18,
                 fill.position.z,
-                { scale: 0.32, minWidth: 96 },
+                { scale: 0.46, minWidth: 120 },
               );
             } else {
               label(
@@ -404,7 +478,7 @@ export default function Container3D({
                 fill.position.x,
                 base + 0.14,
                 depth / 2 + 1.05,
-                { scale: 0.32, minWidth: 96 },
+                { scale: 0.46, minWidth: 120 },
               );
             }
           }
@@ -807,6 +881,21 @@ export default function Container3D({
         </div>
       </div>
       <div className="w-canvas" ref={host}>
+        {hud && (
+          <div className="w-hud" role="status" aria-live="polite">
+            <span className="w-hud-item">
+              已用 <b>{hud.used}</b> / {hud.total} 盒位
+            </span>
+            <span className="w-hud-sep" aria-hidden="true" />
+            <span className="w-hud-item">
+              样本 <b>{hud.samples}</b> 管
+            </span>
+            <span className="w-hud-sep" aria-hidden="true" />
+            <span className="w-hud-item">
+              <b>{hud.layers}</b> 层
+            </span>
+          </div>
+        )}
         {error && (
           <p className="w-3d-error" role="status">
             {error}

@@ -4,12 +4,15 @@ import {
   ArrowUp,
   Box,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
   Cuboid,
   FolderOpen,
   Layers,
+  MapPin,
   Plus,
   Search,
   SlidersHorizontal,
@@ -81,6 +84,18 @@ function parseLineStart(start) {
   if (!Number.isInteger(index) || index < 0) return null;
   return { shelfId: start.slice(0, cut), index };
 }
+function parseSlotStart(start, shelves) {
+  if (!start) return null;
+  const parts = start.split(":");
+  if (parts.length !== 4) return null;
+  const [shelfId, rowText, colText, stackText] = parts;
+  const row = Number(rowText),
+    col = Number(colText),
+    stack = Number(stackText);
+  const shelfIndex = shelves.findIndex((item) => item.id === shelfId);
+  if (shelfIndex < 0 || ![row, col, stack].every(Number.isInteger)) return null;
+  return { shelfId, shelfIndex, row, col, stack };
+}
 const shelf = () => ({
   id: crypto.randomUUID(),
   name: "",
@@ -88,6 +103,12 @@ const shelf = () => ({
   cols: 4,
   stacks: 2,
 });
+// 搜索忽略大小写与全角/半角差异（与录入编号的 NFKC 规范化一致）
+const normalizeSearch = (value) =>
+  String(value ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .trim();
 const perShelf = (s, i) => ({
   id: s.id,
   index: i,
@@ -322,7 +343,15 @@ export default function Warehouse({
     [packOpen, setPackOpen] = useState(false),
     [packStep, setPackStep] = useState(1),
     [boxesOpen, setBoxesOpen] = useState(false),
+    [locateQuery, setLocateQuery] = useState(""),
+    [locateOpen, setLocateOpen] = useState(false),
+    [locateMessage, setLocateMessage] = useState(""),
+    [locateTone, setLocateTone] = useState("info"),
     [confirmAction, setConfirmAction] = useState(null);
+  const locateInput = useRef(),
+    locateList = useRef(),
+    viewRef = useRef(),
+    locateScrollFrame = useRef();
   const project = projects.find((p) => p.id === projectId) || projects[0];
   const locationMode = modeOf(project);
   const coarse = locationMode !== "slot";
@@ -420,6 +449,61 @@ export default function Warehouse({
   );
   const totalCapacity = ownContainers.reduce((n, c) => n + capacity(c), 0);
   const unassignedCount = state.boxes.filter((b) => !b.projectId).length;
+  const placedIdSet = new Set(placed.map((b) => b.id));
+  const placedSampleCount = state.samples.filter((s) =>
+    placedIdSet.has(s.boxId),
+  ).length;
+  const hud = container
+    ? {
+        used: placed.length,
+        total: capacity(container),
+        samples: placedSampleCount,
+        layers: container.shelves.length,
+      }
+    : null;
+  const containerById = new Map(containers.map((c) => [c.id, c]));
+  const boxById = new Map(projectBoxes.map((b) => [b.id, b]));
+  const positionText = (box) => {
+    const placement = box?.placement;
+    if (!placement) return "未安放";
+    const owner = containerById.get(placement.containerId);
+    return owner ? placementLabel(owner, placement) : "位置未知";
+  };
+  const locateQueryNorm = normalizeSearch(locateQuery);
+  let locateResults = [];
+  if (locateQueryNorm && project) {
+    const boxHits = projectBoxes
+      .filter((box) => normalizeSearch(box.name).includes(locateQueryNorm))
+      .slice(0, 12)
+      .map((box) => ({
+        key: `box-${box.id}`,
+        kind: "box",
+        box,
+        title: box.name,
+        meta: `盒 · ${positionText(box)}`,
+      }));
+    const boxHitIds = new Set(boxHits.map((item) => item.box.id));
+    const sampleHits = state.samples
+      .filter((sample) => {
+        if (!sample.code) return false;
+        const box = boxById.get(sample.boxId);
+        if (!box || boxHitIds.has(box.id)) return false;
+        return normalizeSearch(sample.code).includes(locateQueryNorm);
+      })
+      .slice(0, 12)
+      .map((sample) => {
+        const box = boxById.get(sample.boxId);
+        return {
+          key: `sample-${sample.id}`,
+          kind: "sample",
+          box,
+          sample,
+          title: sample.code,
+          meta: `盒 ${box.name} · ${positionText(box)}`,
+        };
+      });
+    locateResults = [...boxHits, ...sampleHits];
+  }
 
   const reset = () => {
     setQueue([]);
@@ -431,6 +515,8 @@ export default function Warehouse({
     setLocalError("");
     setPackStep(1);
     setBoxesOpen(false);
+    setLocateOpen(false);
+    setLocateMessage("");
     setAssign([]);
   };
   const inspectSlot = (p) => {
@@ -451,6 +537,63 @@ export default function Warehouse({
     setPreview(null);
     setLocalError("");
   };
+  // 搜索定位：跨容器时切换容器，并按精度高亮格位/层/行/列，同时展示位置详情。
+  const locateBox = (box) => {
+    if (!box) return;
+    setLocateOpen(false);
+    if (!box.placement) {
+      setLocateTone("warn");
+      setLocateMessage(`「${box.name}」未安放，可在顺序安放中处理。`);
+      return;
+    }
+    const owner = containers.find(
+      (c) => c.id === box.placement.containerId,
+    );
+    if (!owner || owner.archivedAt) {
+      setLocateTone("warn");
+      setLocateMessage("该盒所在容器已停用，无法在 3D 中定位。");
+      return;
+    }
+    if (owner.projectId !== project?.id) {
+      setLocateTone("warn");
+      setLocateMessage("该盒不在当前项目，请先切换项目。");
+      return;
+    }
+    setQueue([]);
+    setPreview(null);
+    setSelected(null);
+    setDetailBoxId("");
+    setLocalError("");
+    setPackStep(1);
+    setBoxesOpen(false);
+    if (owner.id !== container?.id) setContainerId(owner.id);
+    const placement = box.placement;
+    if (locationMode === "slot") {
+      setSelected(positionKey(placement));
+      setLayer(placement.shelfId);
+      setStart(positionKey(placement));
+    } else if (locationMode === "shelf") {
+      setStart(placement.shelfId);
+    } else if (isLineMode(locationMode)) {
+      const index =
+        locationMode === "row" ? placement.row : placement.col;
+      if (Number.isInteger(index))
+        setStart(startKeyOf(placement.shelfId, index));
+    }
+    setDetailBoxId(box.id);
+    setLocateTone("info");
+    setLocateMessage(`已定位 ${box.name}：${positionText(box)}`);
+    setLocateQuery("");
+    cancelAnimationFrame(locateScrollFrame.current);
+    locateScrollFrame.current = requestAnimationFrame(() =>
+      viewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  };
+  const locateFirstResult = () => {
+    const first = locateList.current?.querySelector("button");
+    first?.focus();
+  };
+
   const previewLocation = (p) => {
     if (locationMode === "container") return container.name;
     if (locationMode === "shelf") {
@@ -565,6 +708,8 @@ export default function Warehouse({
       setPreview(null);
     },
     start,
+    boxes: placed,
+    displayLayer: layer,
     onSlotChange: (value) => {
       setStart(value);
       setPreview(null);
@@ -611,6 +756,9 @@ export default function Warehouse({
             onChange={(e) => {
               setProjectId(e.target.value);
               setContainerId("");
+              setLocateQuery("");
+              setLocateOpen(false);
+              setLocateMessage("");
               reset();
             }}
           >
@@ -703,6 +851,139 @@ export default function Warehouse({
               </div>
             </div>
           </div>
+
+          <section className="w-locate" aria-label="搜索定位样品">
+            <div className="w-locate-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                ref={locateInput}
+                type="search"
+                value={locateQuery}
+                placeholder="搜索样品 ID 或盒号"
+                aria-label="搜索样品 ID 或盒号"
+                aria-describedby="w-locate-hint"
+                autoComplete="off"
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setLocateQuery(value);
+                  setLocateOpen(!!normalizeSearch(value));
+                  setLocateMessage("");
+                }}
+                onFocus={() => {
+                  if (normalizeSearch(locateQuery)) setLocateOpen(true);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "ArrowDown" &&
+                    locateResults.length
+                  ) {
+                    event.preventDefault();
+                    locateFirstResult();
+                  } else if (
+                    event.key === "Enter" &&
+                    locateResults.length
+                  ) {
+                    event.preventDefault();
+                    locateBox(locateResults[0].box);
+                  } else if (event.key === "Escape") {
+                    setLocateOpen(false);
+                    setLocateMessage("");
+                  }
+                }}
+              />
+              {locateQuery ? (
+                <button
+                  type="button"
+                  className="w-icon-btn"
+                  aria-label="清空搜索"
+                  onClick={() => {
+                    setLocateQuery("");
+                    setLocateOpen(false);
+                    setLocateMessage("");
+                    locateInput.current?.focus();
+                  }}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+            <span className="w-locate-hint" id="w-locate-hint">
+              搜索当前项目内的样品编号或盒名，选中后自动定位到 3D 位置
+            </span>
+            {locateOpen && locateQueryNorm && (
+              <div className="w-locate-drop">
+                {locateResults.length ? (
+                  <>
+                    <p className="w-locate-count" role="status">
+                      找到 {locateResults.length} 条结果
+                    </p>
+                    <ul className="w-locate-list" ref={locateList}>
+                      {locateResults.map((result) => (
+                        <li key={result.key}>
+                          <button
+                            type="button"
+                            className="w-locate-item"
+                            onClick={() => locateBox(result.box)}
+                            onKeyDown={(event) => {
+                              if (
+                                event.key === "ArrowDown" ||
+                                event.key === "ArrowUp"
+                              ) {
+                                event.preventDefault();
+                                const buttons = [
+                                  ...(locateList.current?.querySelectorAll(
+                                    "button",
+                                  ) || []),
+                                ];
+                                const index = buttons.indexOf(
+                                  document.activeElement,
+                                );
+                                const next =
+                                  buttons[
+                                    index +
+                                      (event.key === "ArrowDown" ? 1 : -1)
+                                  ];
+                                next?.focus();
+                              } else if (event.key === "Escape") {
+                                event.preventDefault();
+                                setLocateOpen(false);
+                                locateInput.current?.focus();
+                              }
+                            }}
+                          >
+                            <MapPin
+                              size={15}
+                              aria-hidden="true"
+                              className="w-locate-icon"
+                            />
+                            <span className="w-locate-body">
+                              <strong>{result.title}</strong>
+                              <small>{result.meta}</small>
+                            </span>
+                            <span className="w-locate-kind">
+                              {result.kind === "sample" ? "样品" : "样本盒"}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="w-locate-empty" role="status">
+                    没有匹配的样品编号或盒号。可输入部分编号（如 DEMO 或 1-1）或完整盒名。
+                  </p>
+                )}
+              </div>
+            )}
+            {locateMessage && (
+              <p
+                className={`w-locate-msg ${locateTone === "warn" ? "is-warn" : ""}`}
+                role="status"
+              >
+                {locateMessage}
+              </p>
+            )}
+          </section>
 
           {canManage && !isMobile && (
             <div className="w-actions">
@@ -838,7 +1119,11 @@ export default function Warehouse({
           </section>
 
           {container && (
-            <section className="w-view" aria-label="容器三维视图">
+            <section
+              className="w-view"
+              aria-label="容器三维视图"
+              ref={viewRef}
+            >
               <div className="w-section-head w-view-head">
                 <div>
                   <h2>{container.name}</h2>
@@ -914,6 +1199,7 @@ export default function Warehouse({
                         ? (shelfId, col) => chooseLine(shelfId, col)
                         : undefined
                     }
+                    hud={hud}
                   />
                   {locationMode === "slot" && selected && (
                     <p className="w-focus">
@@ -1017,7 +1303,7 @@ export default function Warehouse({
             container &&
             (isMobile ? (
               <Sheet
-                title="样本盒位置"
+                title={selectedBox.name}
                 subtitle={placementLabel(container, selectedBox.placement)}
                 size="bottom"
                 onClose={() => {
@@ -2228,23 +2514,490 @@ function BoxPicker({
 }
 
 /* ==================== 子面板：选起始位置 ==================== */
+/* ==================== 2D 选位器：飞机选座 + 滚轮拨盘 ==================== */
+function Wheel({ label, unit, count, value, format, onChange, disabled = false }) {
+  const clamp = (next) => Math.min(count - 1, Math.max(0, next));
+  const current = clamp(value);
+  const drag = useRef(null);
+  const step = (delta) => {
+    if (disabled) return;
+    const next = clamp(current + delta);
+    if (next !== current) onChange(next);
+  };
+  const stopDrag = () => {
+    drag.current = null;
+  };
+  return (
+    <div className={`w-wheel${disabled ? " is-disabled" : ""}`}>
+      <span className="w-wheel-label">{label}</span>
+      <button
+        type="button"
+        className="w-wheel-step"
+        aria-label={`${label}拨盘：上一个${unit}`}
+        disabled={disabled || current <= 0}
+        onClick={() => step(-1)}
+      >
+        <ChevronUp size={16} aria-hidden="true" />
+      </button>
+      <div
+        className="w-wheel-window"
+        role="spinbutton"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={`${label}拨盘`}
+        aria-valuemin={1}
+        aria-valuemax={count}
+        aria-valuenow={current + 1}
+        aria-valuetext={format(current)}
+        aria-disabled={disabled || undefined}
+        onKeyDown={(event) => {
+          if (disabled) return;
+          if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+            event.preventDefault();
+            step(-1);
+          } else if (
+            event.key === "ArrowDown" ||
+            event.key === "ArrowRight"
+          ) {
+            event.preventDefault();
+            step(1);
+          } else if (event.key === "Home") {
+            event.preventDefault();
+            onChange(0);
+          } else if (event.key === "End") {
+            event.preventDefault();
+            onChange(count - 1);
+          }
+        }}
+        onWheel={(event) => {
+          if (disabled || Math.abs(event.deltaY) < 2) return;
+          step(event.deltaY > 0 ? 1 : -1);
+        }}
+        onPointerDown={(event) => {
+          if (disabled) return;
+          drag.current = { y: event.clientY, value: current };
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (disabled || !drag.current) return;
+          const delta = Math.round((drag.current.y - event.clientY) / 36);
+          if (!delta) return;
+          const next = clamp(drag.current.value + delta);
+          if (next !== current) onChange(next);
+        }}
+        onPointerUp={stopDrag}
+        onPointerCancel={stopDrag}
+        onLostPointerCapture={stopDrag}
+      >
+        {[-1, 0, 1].map((offset) => {
+          const index = current + offset;
+          const valid = index >= 0 && index < count;
+          return (
+            <span
+              key={offset}
+              className={`w-wheel-item${offset === 0 ? " current" : ""}${valid ? "" : " empty"}`}
+              aria-hidden="true"
+            >
+              {valid ? format(index) : ""}
+            </span>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        className="w-wheel-step"
+        aria-label={`${label}拨盘：下一个${unit}`}
+        disabled={disabled || current >= count - 1}
+        onClick={() => step(1)}
+      >
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 2D 选位器：当前层 rows × cols 俯视图（飞机选座）+ 侧边层/叠滚轮拨盘。
+ * 与 3D 的选中状态双向同步；slot 记录行+列+叠，row/col 整行/整列选择。
+ */
+function SeatPicker({
+  mode,
+  container,
+  boxes,
+  preview,
+  start,
+  displayLayer,
+  onSlotChange,
+  onShelfChange,
+  onLineChange,
+}) {
+  const shelves = container.shelves;
+  const isSlot = mode === "slot";
+  const isRow = mode === "row";
+  const isCol = mode === "col";
+  const slotSel = isSlot ? parseSlotStart(start, shelves) : null;
+  const lineSel = isRow || isCol ? parseLineStart(start) : null;
+  const selectedShelfIndex = isSlot
+    ? slotSel?.shelfIndex ?? -1
+    : isRow || isCol
+      ? Math.max(
+          -1,
+          shelves.findIndex((item) => item.id === lineSel?.shelfId),
+        )
+      : start
+        ? shelves.findIndex((item) => item.id === start)
+        : -1;
+  const [layerIndex, setLayerIndex] = useState(
+    Math.max(0, selectedShelfIndex),
+  );
+  const [stackIndex, setStackIndex] = useState(slotSel?.stack ?? 0);
+  // 3D / 其它入口改变选中位置时，拨盘与座位图跟随
+  useEffect(() => {
+    if (selectedShelfIndex >= 0) setLayerIndex(selectedShelfIndex);
+  }, [selectedShelfIndex, start]);
+  useEffect(() => {
+    if (isSlot && slotSel) setStackIndex(slotSel.stack);
+  }, [isSlot, slotSel?.stack]);
+  useEffect(() => {
+    if (!isSlot || !displayLayer || displayLayer === "all") return;
+    const index = shelves.findIndex((item) => item.id === displayLayer);
+    if (index >= 0) setLayerIndex(index);
+  }, [displayLayer, isSlot, container.id]);
+  const layer = shelves[Math.min(layerIndex, shelves.length - 1)];
+  if (!layer) return <p className="w-muted">容器还没有层。</p>;
+  const layerIdx = Math.max(0, shelves.indexOf(layer));
+  const rows = layer.rows;
+  const cols = layer.cols;
+  const safeStack = Math.min(Math.max(0, stackIndex), layer.stacks - 1);
+  const isCurrentShelf = (placement) =>
+    placement && placement.shelfId === layer.id;
+  const occupied = new Map();
+  const planned = new Map();
+  for (const box of boxes) {
+    if (!isCurrentShelf(box.placement)) continue;
+    if (isSlot) {
+      if (box.placement.stack === safeStack)
+        occupied.set(`${box.placement.row}:${box.placement.col}`, box);
+    } else if (isRow) {
+      const key = `r${box.placement.row}`;
+      occupied.set(key, (occupied.get(key) || 0) + 1);
+    } else if (isCol) {
+      const key = `c${box.placement.col}`;
+      occupied.set(key, (occupied.get(key) || 0) + 1);
+    }
+  }
+  for (const placement of preview || []) {
+    if (!isCurrentShelf(placement)) continue;
+    if (isSlot) {
+      if (placement.stack === safeStack)
+        planned.set(`${placement.row}:${placement.col}`, true);
+    } else if (isRow) {
+      const key = `r${placement.row}`;
+      planned.set(key, (planned.get(key) || 0) + 1);
+    } else if (isCol) {
+      const key = `c${placement.col}`;
+      planned.set(key, (planned.get(key) || 0) + 1);
+    }
+  }
+  const sameShelf = (placement) => placement && placement.shelfId === layer.id;
+  const selectedRow = isSlot
+    ? sameShelf(slotSel)
+      ? slotSel.row
+      : -1
+    : isRow && sameShelf(lineSel)
+      ? lineSel.index
+      : -1;
+  const selectedCol = isSlot
+    ? sameShelf(slotSel)
+      ? slotSel.col
+      : -1
+    : isCol && sameShelf(lineSel)
+      ? lineSel.index
+      : -1;
+  const selectedCellKey =
+    isSlot && slotSel && sameShelf(slotSel)
+      ? `${slotSel.row}:${slotSel.col}`
+      : "";
+  const lineCapacity = isRow
+    ? cols * layer.stacks
+    : isCol
+      ? rows * layer.stacks
+      : 0;
+  const layerLabel = `第 ${layerIdx + 1} 层${
+    layer.name && layer.name !== `第 ${layerIdx + 1} 层`
+      ? ` · ${layer.name}`
+      : ""
+  }`;
+  const cellStatus = (row, col) => {
+    if (isSlot) {
+      const key = `${row}:${col}`;
+      if (key === selectedCellKey) return "selected";
+      if (planned.has(key)) return "planned";
+      if (occupied.has(key)) return "occupied";
+      return "";
+    }
+    if (isRow) {
+      if (selectedRow === row) return "selected";
+      if (planned.has(`r${row}`)) return "planned";
+      if (occupied.has(`r${row}`)) return "occupied";
+      return "";
+    }
+    if (selectedCol === col) return "selected";
+    if (planned.has(`c${col}`)) return "planned";
+    if (occupied.has(`c${col}`)) return "occupied";
+    return "";
+  };
+  const cellLabel = (row, col) => {
+    const base = `${layerLabel} 第${row + 1}行 第${col + 1}列`;
+    if (isSlot) {
+      const key = `${row}:${col}`;
+      const state = occupied.has(key)
+        ? `已占用 ${occupied.get(key).name}`
+        : planned.has(key)
+          ? "待确认预览"
+          : "可用";
+      return `${base} 第${safeStack + 1}叠 ${state}${
+        key === selectedCellKey ? " 已选中起点" : ""
+      }`;
+    }
+    if (isRow) {
+      const used = occupied.get(`r${row}`) || 0;
+      return `${layerLabel} 第${row + 1}行 已放 ${used}/${lineCapacity} 盒${
+        selectedRow === row ? " 已选中起点" : ""
+      }`;
+    }
+    const used = occupied.get(`c${col}`) || 0;
+    return `${layerLabel} 第${col + 1}列 已放 ${used}/${lineCapacity} 盒${
+      selectedCol === col ? " 已选中起点" : ""
+    }`;
+  };
+  const changeLayer = (index) => {
+    const nextShelf = shelves[index];
+    if (!nextShelf) return;
+    setLayerIndex(index);
+    const nextStack = Math.min(stackIndex, nextShelf.stacks - 1);
+    setStackIndex(nextStack);
+    if (mode === "shelf") {
+      onShelfChange(nextShelf.id);
+      return;
+    }
+    if (isSlot) {
+      if (slotSel)
+        onSlotChange(
+          positionKey({
+            shelfId: nextShelf.id,
+            row: Math.min(slotSel.row, nextShelf.rows - 1),
+            col: Math.min(slotSel.col, nextShelf.cols - 1),
+            stack: nextStack,
+          }),
+        );
+      return;
+    }
+    if (lineSel && Number.isInteger(lineSel.index)) {
+      const limit = isRow ? nextShelf.rows : nextShelf.cols;
+      onLineChange(startKeyOf(nextShelf.id, Math.min(lineSel.index, limit - 1)));
+    }
+  };
+  const changeStack = (index) => {
+    setStackIndex(index);
+    if (isSlot && slotSel)
+      onSlotChange(
+        positionKey({
+          shelfId: layer.id,
+          row: slotSel.row,
+          col: slotSel.col,
+          stack: index,
+        }),
+      );
+  };
+  const pickCell = (row, col) => {
+    if (isSlot)
+      onSlotChange(
+        positionKey({ shelfId: layer.id, row, col, stack: safeStack }),
+      );
+    else if (isRow) onLineChange(startKeyOf(layer.id, row));
+    else if (isCol) onLineChange(startKeyOf(layer.id, col));
+  };
+  const layerWheel = (
+    <Wheel
+      label="层"
+      unit="层"
+      count={shelves.length}
+      value={layerIdx}
+      format={(index) => `第 ${index + 1} 层`}
+      onChange={changeLayer}
+    />
+  );
+  if (mode === "shelf") {
+    return (
+      <div className="w-seat w-seat-shelf">
+        <div className="w-seat-main">
+          <p className="w-seat-summary" role="status">
+            <strong>{layerLabel}</strong>
+            <span>
+              {" "}
+              · 已放 {shelfStatsUsed(layer, boxes, container)} /{" "}
+              {layer.rows * layer.cols * layer.stacks} 盒位
+            </span>
+          </p>
+          <p className="w-help">
+            拨动「层」拨盘选择起始层；样本盒按顺序填满该层及之后各层。
+          </p>
+        </div>
+        <div className="w-seat-side">{layerWheel}</div>
+      </div>
+    );
+  }
+  let summaryText = "";
+  let summaryTone = "";
+  if (isSlot) {
+    if (selectedCellKey) {
+      summaryText = `第 ${safeStack + 1} 叠 · 行 ${selectedRow + 1} 列 ${
+        selectedCol + 1
+      } · ${
+        occupied.has(selectedCellKey)
+          ? `已占用（${occupied.get(selectedCellKey).name}）`
+          : planned.has(selectedCellKey)
+            ? "待确认预览"
+            : "可用"
+      }`;
+      summaryTone = occupied.has(selectedCellKey) ? " is-warn" : " is-ok";
+    } else {
+      summaryText = "未选择起点 · 默认从第一个空位开始";
+    }
+  } else if (isRow) {
+    if (selectedRow >= 0) {
+      summaryText = `第 ${selectedRow + 1} 行 · 已放 ${
+        occupied.get(`r${selectedRow}`) || 0
+      }/${lineCapacity} 盒`;
+      summaryTone = " is-ok";
+    } else {
+      summaryText = "未选择起始行 · 默认从第一行开始";
+    }
+  } else if (selectedCol >= 0) {
+    summaryText = `第 ${selectedCol + 1} 列 · 已放 ${
+      occupied.get(`c${selectedCol}`) || 0
+    }/${lineCapacity} 盒`;
+    summaryTone = " is-ok";
+  } else {
+    summaryText = "未选择起始列 · 默认从第一列开始";
+  }
+  return (
+    <div className="w-seat">
+      <div className="w-seat-main">
+        <p className="w-seat-summary" role="status">
+          <strong>{layerLabel}</strong>
+          <span className={summaryTone}>{` · ${summaryText}`}</span>
+        </p>
+        <div className="w-seat-scroll">
+          <div
+            className="w-seat-grid"
+            style={{ gridTemplateColumns: `26px repeat(${cols}, var(--w-seat-cell))` }}
+            role="group"
+            aria-label={`${layerLabel}座位图，${rows} 行 ${cols} 列`}
+          >
+            <span className="w-seat-corner" aria-hidden="true" />
+            {Array.from({ length: cols }, (_, col) => (
+              <span key={`col-${col}`} className="w-seat-col" aria-hidden="true">
+                {col + 1}
+              </span>
+            ))}
+            {Array.from({ length: rows }, (_, row) => (
+              <React.Fragment key={`row-${row}`}>
+                <span className="w-seat-row" aria-hidden="true">
+                  {row + 1}
+                </span>
+                {Array.from({ length: cols }, (_, col) => {
+                  const status = cellStatus(row, col);
+                  return (
+                    <button
+                      type="button"
+                      key={`${row}-${col}`}
+                      className={`w-seat-cell${status ? ` ${status}` : ""}`}
+                      aria-label={cellLabel(row, col)}
+                      aria-pressed={status === "selected"}
+                      onClick={() => pickCell(row, col)}
+                    />
+                  );
+                })}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+        {cols > 6 && (
+          <p className="w-seat-scroll-hint">左右滑动查看全部列</p>
+        )}
+        <div className="w-seat-legend" aria-hidden="true">
+          <span>
+            <i className="free" />
+            可用
+          </span>
+          <span>
+            <i className="occupied" />
+            已占用
+          </span>
+          <span>
+            <i className="planned" />
+            待确认预览
+          </span>
+          <span>
+            <i className="selected" />
+            选中
+          </span>
+        </div>
+        {isRow || isCol ? (
+          <p className="w-help">
+            点击任意格选择该{isRow ? "行" : "列"}为起点；每
+            {isRow ? "行" : "列"}容量 = {lineCapacity} 盒（
+            {isRow ? "列 × 叠" : "行 × 叠"}）。
+          </p>
+        ) : (
+          <p className="w-help">
+            点击座位图选择起点；也可在 3D 中点击格位，选中状态双向同步。
+          </p>
+        )}
+      </div>
+      <div className="w-seat-side">
+        {layerWheel}
+        {isSlot && (
+          <Wheel
+            label="叠"
+            unit="叠"
+            count={layer.stacks}
+            value={safeStack}
+            format={(index) => `第 ${index + 1} 叠`}
+            onChange={changeStack}
+          />
+        )}
+        {isSlot && <span className="w-seat-side-note">上下拨动或拖动</span>}
+      </div>
+    </div>
+  );
+}
+
+// shelf 模式下某层已放盒数（按当前容器所有盒统计）
+function shelfStatsUsed(layer, boxes, container) {
+  return boxes.filter(
+    (box) =>
+      box.placement?.containerId === container.id &&
+      box.placement?.shelfId === layer.id,
+  ).length;
+}
+
+/* ==================== 子面板：选起始位置 ==================== */
 function PositionPicker({
   mode,
   container,
-  slots,
   shelfStats,
-  lineStats,
   preview,
   order,
   onOrderChange,
   start,
+  boxes = [],
+  displayLayer,
   onSlotChange,
   onShelfChange,
   onLineChange,
-  onInspectSlot,
 }) {
-  const isRow = mode === "row",
-    isCol = mode === "col";
   if (mode === "container") {
     return (
       <div className="w-position">
@@ -2260,47 +3013,40 @@ function PositionPicker({
   if (mode === "slot") {
     return (
       <div className="w-position">
+        <SeatPicker
+          mode={mode}
+          container={container}
+          boxes={boxes}
+          preview={preview}
+          start={start}
+          displayLayer={displayLayer}
+          onSlotChange={onSlotChange}
+          onShelfChange={onShelfChange}
+          onLineChange={onLineChange}
+        />
         <Field label="铺位顺序">
           <select value={order} onChange={(e) => onOrderChange(e.target.value)}>
             <option value="row">先逐行铺满，再向上叠放</option>
             <option value="stack">先叠满当前行列，再放下一列</option>
           </select>
         </Field>
-        <Field label="起始格位">
-          <select value={start} onChange={(e) => onSlotChange(e.target.value)}>
-            <option value="">从第一个空位开始</option>
-            {slots.map((p) => (
-              <option key={positionKey(p)} value={positionKey(p)}>
-                {placementLabel(container, p).replace(
-                  `${container.name} / `,
-                  "",
-                )}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <p className="w-help">
-          点击页面 3D 或格位图也可选择起始格位；每个格位放 1 个样本盒。
-        </p>
       </div>
     );
   }
   if (mode === "shelf") {
     return (
       <div className="w-position">
-        <Field label="起始层/区">
-          <select
-            value={start}
-            onChange={(e) => onShelfChange(e.target.value)}
-          >
-            <option value="">从第一层开始</option>
-            {shelfStats.map((s) => (
-              <option key={s.id} value={s.id}>
-                {`${s.display} · 已放 ${s.used}/${s.capacity} 盒`}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <SeatPicker
+          mode={mode}
+          container={container}
+          boxes={boxes}
+          preview={preview}
+          start={start}
+          displayLayer={displayLayer}
+          onSlotChange={onSlotChange}
+          onShelfChange={onShelfChange}
+          onLineChange={onLineChange}
+        />
         <ShelfCapacityList
           stats={shelfStats}
           selectedShelf={start}
@@ -2314,75 +3060,19 @@ function PositionPicker({
       </div>
     );
   }
-  // row / col：按层分组，列出每一行/列的已放与容量，点选即设置起点
-  const groups = [];
-  for (const stat of lineStats) {
-    let group = groups.find((g) => g.shelfId === stat.shelfId);
-    if (!group) {
-      group = {
-        shelfId: stat.shelfId,
-        display: stat.shelfDisplay,
-        capacity: stat.capacity,
-        items: [],
-      };
-      groups.push(group);
-    }
-    group.items.push(stat);
-  }
   return (
     <div className="w-position">
-      <p className="w-help">
-        {isRow
-          ? "按行记录：只记录第几行，每行容量 = 列 × 叠；从选中行开始按顺序填满。"
-          : "按列记录：只记录第几列，每列容量 = 行 × 叠；从选中列开始按顺序填满。"}
-      </p>
-      <button
-        type="button"
-        className={`w-line-reset${!start ? " selected" : ""}`}
-        aria-pressed={!start}
-        onClick={() => onLineChange("")}
-      >
-        {isRow ? "从第一行开始（自动）" : "从第一列开始（自动）"}
-      </button>
-      {groups.length ? (
-        <div className="w-line-groups">
-          {groups.map((group) => (
-            <div className="w-line-group" key={group.shelfId}>
-              <div className="w-line-head">
-                <strong>{group.display}</strong>
-                <span>
-                  {isRow ? "每行" : "每列"} {group.capacity} 盒
-                </span>
-              </div>
-              <div className="w-line-grid">
-                {group.items.map((item) => {
-                  const selected = start === item.key;
-                  return (
-                    <button
-                      type="button"
-                      key={item.key}
-                      className={`w-line-btn${selected ? " selected" : ""}`}
-                      aria-pressed={selected}
-                      onClick={() => onLineChange(item.key)}
-                    >
-                      <strong>{item.label}</strong>
-                      <small>
-                        已放 {item.used}/{item.capacity}
-                        {item.added ? ` · 预览 +${item.added}` : ""}
-                      </small>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="w-muted">容器还没有层。</p>
-      )}
-      <p className="w-help">
-        点击页面 3D 中的{isRow ? "行" : "列"}条带也可选择起点，选中状态与此列表同步。
-      </p>
+      <SeatPicker
+        mode={mode}
+        container={container}
+        boxes={boxes}
+        preview={preview}
+        start={start}
+        displayLayer={displayLayer}
+        onSlotChange={onSlotChange}
+        onShelfChange={onShelfChange}
+        onLineChange={onLineChange}
+      />
     </div>
   );
 }

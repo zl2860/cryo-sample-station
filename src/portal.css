@@ -1909,6 +1909,13 @@
 .portal .p-drawer-grabber {
   display: none;
 }
+/* 使用指南入口只在手机抽屉显示，桌面侧栏保持原样 */
+.portal .p-help-entry {
+  display: none;
+}
+.portal .p-topbar-label {
+  display: inline;
+}
 
 @keyframes p-ios-drawer-in {
   from {
@@ -1937,6 +1944,14 @@
   }
   to {
     transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+@keyframes p-ios-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
     opacity: 1;
   }
 }
@@ -2175,8 +2190,10 @@
     box-shadow: 0 2px 8px rgba(16, 24, 40, 0.1);
   }
   .portal .p-topbar-primary {
-    display: inline-grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
     width: 44px;
     min-width: 44px;
     min-height: 44px;
@@ -2185,8 +2202,10 @@
     border-radius: 999px;
     background: var(--ios-blue);
     color: #fff;
-    font-size: 0;
     line-height: 1;
+  }
+  .portal .p-topbar-label {
+    display: none;
   }
   .portal .p-topbar-primary svg {
     width: 20px;
@@ -2353,6 +2372,41 @@
   .portal .p-switch:hover:not(:disabled) {
     background: var(--ios-fill-2);
     color: var(--ios-blue);
+  }
+  /* 使用指南入口：与导航行同规格，放在导航分组下方、账户区上方 */
+  .portal .p-help-entry {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 14px;
+    height: 48px;
+    min-height: 48px;
+    margin: 8px 16px 0;
+    padding: 0 14px 0 16px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 400;
+    text-align: left;
+  }
+  .portal .p-help-entry:hover:not(:disabled) {
+    background: var(--ios-card);
+    color: var(--ios-blue);
+  }
+  .portal .p-help-entry > svg:first-child {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--ios-label-2);
+  }
+  .portal .p-help-entry .p-nav-chevron {
+    display: block;
+    margin-left: auto;
+    width: 16px;
+    height: 16px;
+    color: var(--ios-label-3);
   }
 
   /* ---------- 页面标题（iOS 大标题） ---------- */
@@ -3029,6 +3083,169 @@
     border-radius: 10px;
   }
 
+  /* ---------- 使用指南 Sheet（iOS 底部 sheet） ---------- */
+  .portal .p-guide-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgba(0, 0, 0, 0.4);
+    animation: p-ios-fade-in 180ms ease-out;
+    cursor: pointer;
+  }
+  .portal .p-guide-sheet {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 201;
+    display: flex;
+    flex-direction: column;
+    max-height: 88dvh;
+    border-radius: 10px 10px 0 0;
+    background: var(--ios-card);
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.16);
+    animation: p-ios-sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1);
+    outline: none;
+  }
+  .portal .p-guide-grabber {
+    flex: none;
+    width: 36px;
+    height: 5px;
+    margin: 8px auto 0;
+    border-radius: 999px;
+    background: var(--ios-label-3);
+  }
+  .portal .p-guide-head {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 16px 12px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .p-guide-titles {
+    min-width: 0;
+  }
+  .portal .p-guide-head h2 {
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .portal .p-guide-head p {
+    margin-top: 2px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .portal .p-guide-close {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    margin: -4px -8px 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ios-label-2);
+  }
+  .portal .p-guide-close:hover:not(:disabled) {
+    background: var(--ios-fill-2);
+    color: var(--ios-label);
+  }
+  .portal .p-guide-body {
+    flex: 1;
+    min-height: 0;
+    padding: 4px 16px 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .portal .p-guide-steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .portal .p-guide-step {
+    display: flex;
+    gap: 12px;
+    padding: 12px 0;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .p-guide-step:first-child {
+    border-top: 0;
+  }
+  .portal .p-guide-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+  }
+  .portal .p-guide-copy {
+    min-width: 0;
+  }
+  .portal .p-guide-copy h3 {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .portal .p-guide-index {
+    flex: none;
+    min-width: 16px;
+    color: var(--ios-label-3);
+    font-size: 13px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .portal .p-guide-copy p {
+    margin: 3px 0 0;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .portal .p-guide-foot {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    background: var(--ios-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+  .portal .p-guide-foot .p-secondary {
+    flex: 0 0 auto;
+    min-width: 88px;
+  }
+  .portal .p-guide-foot .p-primary {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 16px;
+    white-space: nowrap;
+  }
+
   /* ---------- 登录 / 选择团队（沿用 iOS 卡片） ---------- */
   .portal.p-auth .p-auth-brand {
     border-bottom: 0;
@@ -3066,7 +3283,9 @@
 @media (prefers-reduced-motion: reduce) {
   .portal.p-nav-open .p-sidebar,
   .portal .p-drawer,
-  .portal .p-toast {
+  .portal .p-toast,
+  .portal .p-guide-sheet,
+  .portal .p-guide-backdrop {
     animation: none;
   }
 }
