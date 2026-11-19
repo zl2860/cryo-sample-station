@@ -2827,23 +2827,180 @@ function SeatPicker({
       onChange={changeLayer}
     />
   );
+  const stackWheel = isSlot ? (
+    <Wheel
+      label="叠"
+      unit="叠"
+      count={layer.stacks}
+      value={safeStack}
+      format={(index) => `第 ${index + 1} 叠`}
+      onChange={changeStack}
+    />
+  ) : null;
+  // 2.5D 托盘窗口：只渲染当前层及上下相邻层，避免 20 层时拥挤
+  const windowStart = Math.max(0, layerIdx - 1);
+  const windowEnd = Math.min(shelves.length - 1, layerIdx + 1);
+  const trayRange = Array.from(
+    { length: windowEnd - windowStart + 1 },
+    (_, offset) => windowStart + offset,
+  );
+  const trayUsed = (shelf) => shelfStatsUsed(shelf, boxes, container);
+  const cellGrid = (
+    <div
+      className="w-iso-grid"
+      style={{
+        gridTemplateColumns: `22px repeat(${cols}, var(--w-seat-cell))`,
+      }}
+      role="group"
+      aria-label={`${layerLabel}座位图，${rows} 行 ${cols} 列`}
+    >
+      <span className="w-iso-num" aria-hidden="true" />
+      {Array.from({ length: cols }, (_, col) => (
+        <span key={`col-${col}`} className="w-iso-num" aria-hidden="true">
+          {col + 1}
+        </span>
+      ))}
+      {Array.from({ length: rows }, (_, row) => (
+        <React.Fragment key={`row-${row}`}>
+          <span className="w-iso-num" aria-hidden="true">
+            {row + 1}
+          </span>
+          {Array.from({ length: cols }, (_, col) => {
+            const status = cellStatus(row, col);
+            const showStack =
+              isSlot && status === "selected" && selectedCellKey;
+            return (
+              <button
+                type="button"
+                key={`${row}-${col}`}
+                className={`w-seat-cell w-iso-cell${status ? ` ${status}` : ""}`}
+                aria-label={cellLabel(row, col)}
+                aria-pressed={status === "selected"}
+                onClick={() => pickCell(row, col)}
+              >
+                {showStack && (
+                  <span
+                    className={`w-iso-stack${layer.stacks > 6 ? " is-compact" : ""}`}
+                    aria-hidden="true"
+                    style={{
+                      "--slice-h": `${layer.stacks > 6 ? 2 : 5}px`,
+                      "--slice-gap": `${layer.stacks > 6 ? 1 : 2}px`,
+                    }}
+                  >
+                    {Array.from({ length: layer.stacks }, (_, stack) => (
+                      <i
+                        key={stack}
+                        className={stack === safeStack ? "current" : ""}
+                      />
+                    ))}
+                    {layer.stacks > 6 && (
+                      <b className="w-iso-stack-num">{safeStack + 1}</b>
+                    )}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </React.Fragment>
+      ))}
+    </div>
+  );
   if (mode === "shelf") {
+    const used = trayUsed(layer);
+    const total = layer.rows * layer.cols * layer.stacks;
     return (
-      <div className="w-seat w-seat-shelf">
-        <div className="w-seat-main">
-          <p className="w-seat-summary" role="status">
-            <strong>{layerLabel}</strong>
+      <div className="w-iso w-iso-shelf">
+        <div className="w-iso-main">
+          <p className="w-iso-hud" role="status">
             <span>
-              {" "}
-              · 已放 {shelfStatsUsed(layer, boxes, container)} /{" "}
-              {layer.rows * layer.cols * layer.stacks} 盒位
+              第 <b>{layerIdx + 1}</b> 层 / 共 {shelves.length} 层
+            </span>
+            <span className="w-iso-sep" aria-hidden="true" />
+            <span>
+              已放 <b>{used}</b> / {total} 盒位
             </span>
           </p>
+          <div className="w-iso-scroll">
+            <div className="w-iso-stage">
+              <span className="w-iso-dir is-back" aria-hidden="true">
+                后
+              </span>
+              <span className="w-iso-dir is-left" aria-hidden="true">
+                左
+              </span>
+              <span className="w-iso-dir is-right" aria-hidden="true">
+                右
+              </span>
+              <span className="w-iso-dir is-front" aria-hidden="true">
+                前（门）
+              </span>
+              <div className="w-iso-scene">
+                {trayRange.map((index) => {
+                  const shelf = shelves[index];
+                  const rel = index - layerIdx;
+                  const current = rel === 0;
+                  const trayStyle = {
+  // 相邻层按「当前层托盘高度 + 间距」抬升/下移，保证各层边沿可见可点
+  "--dy": current
+    ? "0px"
+    : `calc(${rel * -1} * (${rows} * var(--w-seat-cell) * 0.82 + 76px))`,
+  "--dz": `${current ? 54 : 20}px`,
+  "--sc": current ? 1 : 0.93,
+  "--op": current ? 1 : Math.abs(rel) === 1 ? 0.78 : 0.34,
+  zIndex: 10 - Math.abs(rel),
+};
+                  const capacity = shelf.rows * shelf.cols * shelf.stacks;
+                  const meta = `已放 ${trayUsed(shelf)} / ${capacity} 盒位 · ${
+                    shelf.rows
+                  } 行 × ${shelf.cols} 列 × ${shelf.stacks} 叠`;
+                  return current ? (
+                    <div
+                      key={shelf.id}
+                      className="w-iso-tray is-current"
+                      style={trayStyle}
+                      role="group"
+                      aria-label={`第 ${index + 1} 层，${meta}`}
+                    >
+                      <span className="w-iso-tray-head">
+                        第 {index + 1} 层
+                        {shelf.name && shelf.name !== `第 ${index + 1} 层`
+                          ? ` · ${shelf.name}`
+                          : ""}
+                      </span>
+                      <span className="w-iso-tray-meta">{meta}</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      key={shelf.id}
+                      className="w-iso-tray"
+                      style={trayStyle}
+                      aria-label={`切换到第 ${index + 1} 层，${meta}`}
+                      onClick={() => changeLayer(index)}
+                    >
+                      <span className="w-iso-tray-head">
+                        第 {index + 1} 层
+                      </span>
+                      <span className="w-iso-tray-meta">{meta}</span>
+                      <span
+                        className="w-iso-ghost-grid"
+                        aria-hidden="true"
+                        style={{
+                          width: `calc(${shelf.cols} * var(--w-seat-cell) + ${Math.max(0, shelf.cols - 1)} * 3px)`,
+                          height: `calc(${shelf.rows} * var(--w-seat-cell) + ${Math.max(0, shelf.rows - 1)} * 3px)`,
+                        }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
           <p className="w-help">
-            拨动「层」拨盘选择起始层；样本盒按顺序填满该层及之后各层。
+            点击托盘或拨动「层」拨盘选择起始层；样本盒按顺序填满该层及之后各层。
           </p>
         </div>
-        <div className="w-seat-side">{layerWheel}</div>
+        <div className="w-iso-side">{layerWheel}</div>
       </div>
     );
   }
@@ -2851,76 +3008,133 @@ function SeatPicker({
   let summaryTone = "";
   if (isSlot) {
     if (selectedCellKey) {
-      summaryText = `第 ${safeStack + 1} 叠 · 行 ${selectedRow + 1} 列 ${
-        selectedCol + 1
-      } · ${
-        occupied.has(selectedCellKey)
-          ? `已占用（${occupied.get(selectedCellKey).name}）`
-          : planned.has(selectedCellKey)
-            ? "待确认预览"
-            : "可用"
-      }`;
+      summaryText = occupied.has(selectedCellKey)
+        ? `已占用（${occupied.get(selectedCellKey).name}）`
+        : planned.has(selectedCellKey)
+          ? "待确认预览"
+          : "可用";
       summaryTone = occupied.has(selectedCellKey) ? " is-warn" : " is-ok";
     } else {
       summaryText = "未选择起点 · 默认从第一个空位开始";
     }
   } else if (isRow) {
     if (selectedRow >= 0) {
-      summaryText = `第 ${selectedRow + 1} 行 · 已放 ${
-        occupied.get(`r${selectedRow}`) || 0
-      }/${lineCapacity} 盒`;
+      summaryText = `该行已放 ${occupied.get(`r${selectedRow}`) || 0}/${lineCapacity} 盒`;
       summaryTone = " is-ok";
     } else {
       summaryText = "未选择起始行 · 默认从第一行开始";
     }
   } else if (selectedCol >= 0) {
-    summaryText = `第 ${selectedCol + 1} 列 · 已放 ${
-      occupied.get(`c${selectedCol}`) || 0
-    }/${lineCapacity} 盒`;
+    summaryText = `该列已放 ${occupied.get(`c${selectedCol}`) || 0}/${lineCapacity} 盒`;
     summaryTone = " is-ok";
   } else {
     summaryText = "未选择起始列 · 默认从第一列开始";
   }
+  const hudRow = selectedRow >= 0 ? selectedRow + 1 : "-";
+  const hudCol = selectedCol >= 0 ? selectedCol + 1 : "-";
   return (
-    <div className="w-seat">
-      <div className="w-seat-main">
-        <p className="w-seat-summary" role="status">
-          <strong>{layerLabel}</strong>
-          <span className={summaryTone}>{` · ${summaryText}`}</span>
+    <div className="w-iso">
+      <div className="w-iso-main">
+        <p className="w-iso-hud" role="status">
+          <span>
+            第 <b>{layerIdx + 1}</b> 层 / 共 {shelves.length} 层
+          </span>
+          <span className="w-iso-sep" aria-hidden="true" />
+          {isSlot ? (
+            <span>
+              第 <b>{safeStack + 1}</b> 叠 / 共 {layer.stacks} 叠
+            </span>
+          ) : (
+            <span>
+              {isRow ? "行" : "列"} <b>{isRow ? hudRow : hudCol}</b>
+              {isRow ? ` / 共 ${rows} 行` : ` / 共 ${cols} 列`}
+            </span>
+          )}
+          <span className="w-iso-sep" aria-hidden="true" />
+          <span>
+            {isSlot
+              ? `行 ${hudRow} 列 ${hudCol}`
+              : `每${isRow ? "行" : "列"} ${lineCapacity} 盒`}
+          </span>
+          <span className={`w-iso-note${summaryTone}`}>{summaryText}</span>
         </p>
-        <div className="w-seat-scroll">
+        <div className="w-iso-scroll">
           <div
-            className="w-seat-grid"
-            style={{ gridTemplateColumns: `26px repeat(${cols}, var(--w-seat-cell))` }}
-            role="group"
-            aria-label={`${layerLabel}座位图，${rows} 行 ${cols} 列`}
+            className="w-iso-stage"
+            style={{
+              minWidth: `calc(26px + ${cols} * var(--w-seat-cell) + ${cols} * 3px + 44px)`,
+            }}
           >
-            <span className="w-seat-corner" aria-hidden="true" />
-            {Array.from({ length: cols }, (_, col) => (
-              <span key={`col-${col}`} className="w-seat-col" aria-hidden="true">
-                {col + 1}
-              </span>
-            ))}
-            {Array.from({ length: rows }, (_, row) => (
-              <React.Fragment key={`row-${row}`}>
-                <span className="w-seat-row" aria-hidden="true">
-                  {row + 1}
-                </span>
-                {Array.from({ length: cols }, (_, col) => {
-                  const status = cellStatus(row, col);
-                  return (
-                    <button
-                      type="button"
-                      key={`${row}-${col}`}
-                      className={`w-seat-cell${status ? ` ${status}` : ""}`}
-                      aria-label={cellLabel(row, col)}
-                      aria-pressed={status === "selected"}
-                      onClick={() => pickCell(row, col)}
+            <span className="w-iso-dir is-back" aria-hidden="true">
+              后
+            </span>
+            <span className="w-iso-dir is-left" aria-hidden="true">
+              左
+            </span>
+            <span className="w-iso-dir is-right" aria-hidden="true">
+              右
+            </span>
+            <span className="w-iso-dir is-front" aria-hidden="true">
+              前（门）
+            </span>
+            <div className="w-iso-scene">
+              {trayRange.map((index) => {
+                const shelf = shelves[index];
+                const rel = index - layerIdx;
+                const current = rel === 0;
+                const trayStyle = {
+  // 相邻层按「当前层托盘高度 + 间距」抬升/下移，保证各层边沿可见可点
+  "--dy": current
+    ? "0px"
+    : `calc(${rel * -1} * (${rows} * var(--w-seat-cell) * 0.82 + 76px))`,
+  "--dz": `${current ? 54 : 20}px`,
+  "--sc": current ? 1 : 0.93,
+  "--op": current ? 1 : Math.abs(rel) === 1 ? 0.78 : 0.34,
+  zIndex: 10 - Math.abs(rel),
+};
+                const meta = `已放 ${trayUsed(shelf)} / ${
+                  shelf.rows * shelf.cols * shelf.stacks
+                } 盒位`;
+                return current ? (
+                  <div
+                    key={shelf.id}
+                    className="w-iso-tray is-current"
+                    style={trayStyle}
+                    role="group"
+                    aria-label={`第 ${index + 1} 层座位图`}
+                  >
+                    <span className="w-iso-tray-head">
+                      第 {index + 1} 层
+                    </span>
+                    {cellGrid}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    key={shelf.id}
+                    className="w-iso-tray"
+                    style={trayStyle}
+                    aria-label={`切换到第 ${index + 1} 层，${meta}`}
+                    onClick={() => changeLayer(index)}
+                  >
+                    <span className="w-iso-tray-head">
+                      第 {index + 1} 层
+                    </span>
+                    <span className="w-iso-tray-meta">
+                      {shelf.rows} 行 × {shelf.cols} 列 · {meta}
+                    </span>
+                    <span
+                      className="w-iso-ghost-grid"
+                      aria-hidden="true"
+                      style={{
+                        width: `calc(${shelf.cols} * var(--w-seat-cell) + ${Math.max(0, shelf.cols - 1)} * 3px)`,
+                        height: `calc(${shelf.rows} * var(--w-seat-cell) + ${Math.max(0, shelf.rows - 1)} * 3px)`,
+                      }}
                     />
-                  );
-                })}
-              </React.Fragment>
-            ))}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
         {cols > 6 && (
@@ -2944,30 +3158,19 @@ function SeatPicker({
             选中
           </span>
         </div>
-        {isRow || isCol ? (
-          <p className="w-help">
-            点击任意格选择该{isRow ? "行" : "列"}为起点；每
-            {isRow ? "行" : "列"}容量 = {lineCapacity} 盒（
-            {isRow ? "列 × 叠" : "行 × 叠"}）。
-          </p>
-        ) : (
-          <p className="w-help">
-            点击座位图选择起点；也可在 3D 中点击格位，选中状态双向同步。
-          </p>
-        )}
+        <p className="w-help">
+          {isRow || isCol
+            ? `点击任意格选择该${isRow ? "行" : "列"}为起点；每${
+                isRow ? "行" : "列"
+              }容量 = ${lineCapacity} 盒（${
+                isRow ? "列 × 叠" : "行 × 叠"
+              }）。`
+            : "点击当前层座位选择起点；点击其它层托盘或拨动「层/叠」拨盘可切换视角，选中状态与 3D 双向同步。"}
+        </p>
       </div>
-      <div className="w-seat-side">
+      <div className="w-iso-side">
         {layerWheel}
-        {isSlot && (
-          <Wheel
-            label="叠"
-            unit="叠"
-            count={layer.stacks}
-            value={safeStack}
-            format={(index) => `第 ${index + 1} 叠`}
-            onChange={changeStack}
-          />
-        )}
+        {stackWheel}
         {isSlot && <span className="w-seat-side-note">上下拨动或拖动</span>}
       </div>
     </div>
@@ -3047,16 +3250,6 @@ function PositionPicker({
           onShelfChange={onShelfChange}
           onLineChange={onLineChange}
         />
-        <ShelfCapacityList
-          stats={shelfStats}
-          selectedShelf={start}
-          preview={preview}
-          onSelect={onShelfChange}
-        />
-        <p className="w-help">
-          选择起始层后，样本盒按顺序填满该层及之后各层；每层容量 = 行 × 列 ×
-          叠。
-        </p>
       </div>
     );
   }

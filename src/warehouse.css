@@ -3537,3 +3537,331 @@
     font-size: 12px;
   }
 }
+
+/* ============================================================
+   2.5D 层叠选位器（CSS 3D 倾斜托盘；换层/换叠仅动 transform/opacity）
+   ============================================================ */
+.warehouse .w-iso {
+  --w-seat-cell: 40px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.warehouse .w-iso-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.warehouse .w-iso-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  width: 104px;
+}
+.w-iso-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.w-iso-hud b {
+  color: var(--text);
+  font-weight: 600;
+}
+.w-iso-sep {
+  flex: none;
+  width: 1px;
+  height: 11px;
+  background: var(--border-strong);
+}
+.w-iso-note {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.w-iso-note.is-ok {
+  color: var(--success);
+}
+.w-iso-note.is-warn {
+  color: var(--warning);
+}
+.w-iso-scroll {
+  padding: 2px 0;
+  overflow-x: auto;
+}
+.w-iso-stage {
+  position: relative;
+  height: 300px;
+  min-width: 200px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  perspective: 900px;
+  perspective-origin: 50% 42%;
+}
+.w-iso-shelf .w-iso-stage {
+  height: 226px;
+}
+.w-iso-scene {
+  position: absolute;
+  inset: 0;
+  transform: rotateX(50deg);
+  transform-style: preserve-3d;
+}
+.w-iso-tray {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  transform: translate(-50%, -50%) translateY(var(--dy, 0px))
+    translateZ(var(--dz, 40px)) scale(var(--sc, 1));
+  transform-origin: 50% 50%;
+  transform-style: preserve-3d;
+  opacity: var(--op, 1);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  transition:
+    transform 200ms ease-out,
+    opacity 200ms ease-out;
+}
+.portal .warehouse .w-iso-tray {
+  min-height: 0;
+  font-size: 12px;
+  font-weight: 400;
+}
+.portal .warehouse .w-iso-tray:not(.is-current) {
+  cursor: pointer;
+}
+.portal .warehouse .w-iso-tray:not(.is-current):hover {
+  border-color: var(--primary);
+}
+.warehouse .w-iso-tray.is-current {
+  border-color: var(--primary);
+  background: var(--surface);
+  cursor: default;
+}
+.w-iso-tray-head {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.w-iso-tray-meta {
+  color: var(--text-2);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.w-iso-ghost {
+  display: block;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+  color: var(--text-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.w-iso-grid {
+  display: grid;
+  align-items: center;
+  gap: 3px;
+}
+.w-iso-num {
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  font-size: 9px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.portal .warehouse .w-iso-cell {
+  position: relative;
+  display: block;
+  overflow: visible;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.w-iso-stack {
+  position: absolute;
+  inset: 4px;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  pointer-events: none;
+}
+.w-iso-stack i {
+  display: block;
+  flex: none;
+  height: var(--slice-h, 3px);
+  border-radius: 1px;
+  background: var(--primary);
+  opacity: 0.5;
+  transform: scaleX(0.82);
+  transform-origin: 50% 100%;
+  transition:
+    transform 160ms ease-out,
+    opacity 160ms ease-out;
+}
+.w-iso-stack i.current {
+  opacity: 1;
+  transform: scaleX(1.04);
+}
+.w-iso-stack.is-compact i {
+  height: 2px;
+}
+.w-iso-stack-num {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 9px;
+  line-height: 12px;
+  font-weight: 600;
+}
+.w-iso-dir {
+  position: absolute;
+  z-index: 5;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.w-iso-dir.is-front {
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.w-iso-dir.is-back {
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.w-iso-dir.is-left {
+  top: 50%;
+  left: 6px;
+  transform: translateY(-50%);
+}
+.w-iso-dir.is-right {
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+
+@media (max-width: 760px) {
+  .warehouse .w-iso {
+    --w-seat-cell: 32px;
+    gap: 10px;
+  }
+  .warehouse .w-iso-side {
+    width: 88px;
+  }
+  .w-iso-stage {
+    height: 252px;
+  }
+  .w-iso-shelf .w-iso-stage {
+    height: 196px;
+  }
+  .w-iso-grid {
+    gap: 2px;
+  }
+  .warehouse .w-iso-cell {
+    width: var(--w-seat-cell);
+    height: var(--w-seat-cell);
+    min-width: var(--w-seat-cell);
+    min-height: var(--w-seat-cell);
+    border-radius: 6px;
+  }
+  .w-iso-tray {
+    gap: 3px;
+    padding: 6px 8px;
+  }
+  .w-iso-hud {
+    font-size: 12px;
+    gap: 2px 6px;
+  }
+  .w-iso-note {
+    font-size: 12px;
+  }
+  .w-iso-dir {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-iso-tray,
+  .w-iso-stack i {
+    transition: none;
+  }
+}
+
+/* 非当前层：半透明托盘平面（空间参照，可点击切换） */
+.w-iso-ghost-grid {
+  display: block;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.05);
+}
+
+/* 修正：portal.css 全局 `button:active{transform:none}` 会让 3D 托盘在按下瞬间跳位，
+   导致点击托盘无法切层；这里为托盘保留 3D 变换。 */
+.portal .warehouse .w-iso-tray:active {
+  transform: translate(-50%, -50%) translateY(var(--dy, 0px))
+    translateZ(var(--dz, 40px)) scale(var(--sc, 1));
+}
+
+/* 2.5D 细节增强：非当前层参照更清晰、叠放薄片更可读 */
+.w-iso-ghost-grid {
+  border-color: var(--text-3);
+  background: rgba(37, 99, 235, 0.08);
+}
+.w-iso-dir.is-back {
+  top: 6px;
+  left: 8px;
+  transform: none;
+}
+.w-iso-stack {
+  gap: var(--slice-gap, 1px);
+}
+.w-iso-stack i {
+  opacity: 0.42;
+  transform: scaleX(0.72);
+}
+.w-iso-stack i.current {
+  opacity: 1;
+  transform: scaleX(1.1);
+}
+
+.w-iso-dir.is-front {
+  bottom: 6px;
+  left: 8px;
+  transform: none;
+}
+.w-iso-stack i {
+  transform: scaleX(0.8);
+}
+.w-iso-stack i.current {
+  transform: scaleX(1.12);
+}
