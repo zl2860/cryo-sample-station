@@ -333,7 +333,7 @@ export default function Warehouse({
     [assignOpen, setAssignOpen] = useState(false),
     [assignSource, setAssignSource] = useState("unassigned"),
     [queue, setQueue] = useState([]),
-    [order, setOrder] = useState("row"),
+    [order, setOrder] = useState("stack"),
     [start, setStart] = useState(""),
     [selected, setSelected] = useState(null),
     [layer, setLayer] = useState("all"),
@@ -345,6 +345,10 @@ export default function Warehouse({
     [packOpen, setPackOpen] = useState(false),
     [packStep, setPackStep] = useState(1),
     [boxesOpen, setBoxesOpen] = useState(false),
+    [unpackSelection, setUnpackSelection] = useState([]),
+    [unpackOpen, setUnpackOpen] = useState(false),
+    [unpackReason, setUnpackReason] = useState(""),
+    [unpackError, setUnpackError] = useState(""),
     [locateQuery, setLocateQuery] = useState(""),
     [locateOpen, setLocateOpen] = useState(false),
     [locateMessage, setLocateMessage] = useState(""),
@@ -398,6 +402,29 @@ export default function Warehouse({
       )
     : false;
   const plannedPlacements = preview && !stale ? preview.placements : [];
+  // 成组安放：选好 N 盒 + 起始位置后，直接按 order 计算连续一组目标格
+  let groupPlan = null;
+  let groupPlanError = "";
+  if (container && queue.length) {
+    if (locationMode === "slot" && !start) {
+      groupPlanError = "点击座位图或 3D 选择起始位置，即可预览整组格位";
+    } else {
+      try {
+        groupPlan = packingPlan(
+          container,
+          state.boxes,
+          queue,
+          order,
+          locationMode === "container" ? "" : start,
+          locationMode,
+        );
+        if (!groupPlan.length) groupPlan = null;
+      } catch (error) {
+        groupPlan = null;
+        groupPlanError = error.message;
+      }
+    }
+  }
   const lineStats =
     container && isLineMode(locationMode)
       ? container.shelves.flatMap((s, shelfIndex) => {
@@ -517,6 +544,10 @@ export default function Warehouse({
     setLocalError("");
     setPackStep(1);
     setBoxesOpen(false);
+    setUnpackSelection([]);
+    setUnpackOpen(false);
+    setUnpackReason("");
+    setUnpackError("");
     setLocateOpen(false);
     setLocateMessage("");
     setAssign([]);
@@ -668,6 +699,62 @@ export default function Warehouse({
     }
     return false;
   };
+  const confirmGroup = async () => {
+    if (!groupPlan || !groupPlan.length) return false;
+    const ok = await operate("PACK_BOXES", {
+      containerId: container.id,
+      expectedVersion: container.version,
+      placements: groupPlan,
+      reason,
+    });
+    if (ok) {
+      setQueue([]);
+      setPreview(null);
+      setSelected(null);
+      setDetailBoxId("");
+      closePack();
+      return true;
+    }
+    return false;
+  };
+  const toggleUnpackBox = (boxId) =>
+    setUnpackSelection((current) =>
+      current.includes(boxId)
+        ? current.filter((id) => id !== boxId)
+        : [...current, boxId],
+    );
+  const toggleAllUnpack = (checked) =>
+    setUnpackSelection(checked ? placed.map((box) => box.id) : []);
+  const openBatchUnpack = () => {
+    setUnpackReason("");
+    setUnpackError("");
+    setUnpackOpen(true);
+  };
+  const submitBatchUnpack = async () => {
+    if (!container || !unpackSelection.length || !unpackReason.trim()) return;
+    setUnpackError("");
+    const boxesPayload = unpackSelection.map((boxId) => ({
+      boxId,
+      expectedBoxVersion:
+        placed.find((box) => box.id === boxId)?.placementVersion || 0,
+    }));
+    const ok = await operate("UNPACK_BOXES", {
+      containerId: container.id,
+      expectedVersion: container.version,
+      boxes: boxesPayload,
+      reason: unpackReason.trim(),
+    });
+    if (ok) {
+      setUnpackSelection([]);
+      setUnpackOpen(false);
+      setUnpackReason("");
+      setSelected(null);
+      setDetailBoxId("");
+      setPreview(null);
+    } else {
+      setUnpackError("批量移出失败，请查看提示后重试；已选样本盒已保留。");
+    }
+  };
   const archiveContainer = () => {
     if (!container) return;
     setConfirmAction({
@@ -703,7 +790,9 @@ export default function Warehouse({
     slots,
     shelfStats,
     lineStats,
-    preview: plannedPlacements,
+    preview: groupPlan || plannedPlacements,
+    groupPlan,
+    groupPlanError,
     order,
     onOrderChange: (value) => {
       setOrder(value);
@@ -1267,7 +1356,34 @@ export default function Warehouse({
                               {localError}
                             </p>
                           )}
-                          {!preview || stale ? (
+                          {groupPlan?.length ? (
+                            <div className="w-pack-foot-actions">
+                              <button
+                                type="button"
+                                className="p-secondary"
+                                disabled={busy}
+                                onClick={makePreview}
+                              >
+                                预览清单
+                              </button>
+                              <button
+                                type="button"
+                                className="p-primary"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setLocalError("");
+                                  const ok = await confirmGroup();
+                                  if (!ok)
+                                    setLocalError(
+                                      "安放失败，请查看提示后重试。",
+                                    );
+                                }}
+                              >
+                                <Check size={16} aria-hidden="true" />
+                                确认安放 {groupPlan.length} 盒
+                              </button>
+                            </div>
+                          ) : !preview || stale ? (
                             <button
                               type="button"
                               className="p-primary w-full"
@@ -1362,6 +1478,11 @@ export default function Warehouse({
                     state={state}
                     container={container}
                     locationMode={locationMode}
+                    selectedIds={unpackSelection}
+                    onToggle={toggleUnpackBox}
+                    onToggleAll={toggleAllUnpack}
+                    onBatchUnpack={openBatchUnpack}
+                    busy={busy}
                     onInspect={(box) =>
                       locationMode === "slot"
                         ? inspectSlot(box.placement)
@@ -1379,6 +1500,11 @@ export default function Warehouse({
                     state={state}
                     container={container}
                     locationMode={locationMode}
+                    selectedIds={unpackSelection}
+                    onToggle={toggleUnpackBox}
+                    onToggleAll={toggleAllUnpack}
+                    onBatchUnpack={openBatchUnpack}
+                    busy={busy}
                     onInspect={(box) =>
                       locationMode === "slot"
                         ? inspectSlot(box.placement)
@@ -1519,6 +1645,66 @@ export default function Warehouse({
         />
       )}
 
+      {unpackOpen && container && (
+        <Sheet
+          title="批量移出样本盒"
+          subtitle={`从「${container.name}」移出 ${unpackSelection.length} 盒`}
+          size="bottom"
+          onClose={() => {
+            setUnpackOpen(false);
+            setUnpackError("");
+          }}
+          footer={
+            <div className="w-sheet-actions">
+              <button
+                type="button"
+                className="p-secondary"
+                onClick={() => {
+                  setUnpackOpen(false);
+                  setUnpackError("");
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="p-primary"
+                disabled={
+                  busy || !unpackSelection.length || !unpackReason.trim()
+                }
+                onClick={submitBatchUnpack}
+              >
+                确认移出 {unpackSelection.length} 盒
+              </button>
+            </div>
+          }
+        >
+          <div className="w-unpack-list">
+            {placed
+              .filter((box) => unpackSelection.includes(box.id))
+              .map((box) => (
+                <span key={box.id} className="w-unpack-chip">
+                  {box.name}
+                </span>
+              ))}
+          </div>
+          <Field label="移出原因">
+            <input
+              required
+              maxLength={200}
+              placeholder="填写移出原因或新去向（N 盒共用一次原因）"
+              value={unpackReason}
+              onChange={(event) => setUnpackReason(event.target.value)}
+            />
+          </Field>
+          {unpackError && (
+            <p className="w-error" role="alert">
+              {unpackError}
+            </p>
+          )}
+        </Sheet>
+      )}
+
       {packOpen && canManage && container && (
         <PackSheet
           container={container}
@@ -1533,8 +1719,11 @@ export default function Warehouse({
           pickerProps={pickerProps}
           positionProps={positionProps}
           previewProps={{ ...previewProps, renderConfirm: false }}
+          groupPlan={groupPlan}
+          groupPlanError={groupPlanError}
           onPreview={goPreview}
           onConfirm={confirmPack}
+          onConfirmGroup={confirmGroup}
           onClose={closePack}
         />
       )}
@@ -2236,8 +2425,11 @@ function PackSheet({
   pickerProps,
   positionProps,
   previewProps,
+  groupPlan = null,
+  groupPlanError = "",
   onPreview,
   onConfirm,
+  onConfirmGroup,
   onClose,
 }) {
   const [discardOpen, setDiscardOpen] = useState(false),
@@ -2305,15 +2497,43 @@ function PackSheet({
                   <ChevronLeft size={16} aria-hidden="true" />
                   上一步
                 </button>
-                <button
-                  type="button"
-                  className="p-primary"
-                  disabled={busy}
-                  onClick={onPreview}
-                >
-                  下一步：预览
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
+                {groupPlan?.length ? (
+                  <>
+                    <button
+                      type="button"
+                      className="p-link"
+                      onClick={onPreview}
+                    >
+                      预览清单
+                    </button>
+                    <button
+                      type="button"
+                      className="p-primary"
+                      disabled={busy}
+                      onClick={async () => {
+                        setLocalErrorState("");
+                        const ok = await onConfirmGroup();
+                        if (!ok)
+                          setLocalErrorState(
+                            "安放失败，请查看提示后重试。",
+                          );
+                      }}
+                    >
+                      <Check size={16} aria-hidden="true" />
+                      确认安放 {groupPlan.length} 盒
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="p-primary"
+                    disabled={busy}
+                    onClick={onPreview}
+                  >
+                    下一步：预览
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                )}
               </>
             )}
             {packStep === 3 && (
@@ -2964,6 +3184,10 @@ function SeatPicker({
   preview,
   start,
   hud = null,
+  groupPlan = null,
+  groupPlanError = "",
+  order = "stack",
+  onOrderChange,
   displayLayer,
   onSlotChange,
   onShelfChange,
@@ -3025,11 +3249,18 @@ function SeatPicker({
       occupied.set(key, (occupied.get(key) || 0) + 1);
     }
   }
-  for (const placement of preview || []) {
+  const planPlacements =
+    groupPlan && groupPlan.length ? groupPlan : preview || [];
+  for (const placement of planPlacements) {
     if (!isCurrentShelf(placement)) continue;
     if (isSlot) {
-      if (placement.stack === safeStack)
-        planned.set(`${placement.row}:${placement.col}`, true);
+      if (
+        Number.isInteger(placement.row) &&
+        Number.isInteger(placement.col)
+      ) {
+        const key = `${placement.row}:${placement.col}`;
+        planned.set(key, (planned.get(key) || 0) + 1);
+      }
     } else if (isRow) {
       const key = `r${placement.row}`;
       planned.set(key, (planned.get(key) || 0) + 1);
@@ -3090,10 +3321,11 @@ function SeatPicker({
     const base = `${layerLabel} 第${row + 1}行 第${col + 1}列`;
     if (isSlot) {
       const key = `${row}:${col}`;
+      const planCount = planned.get(key) || 0;
       const state = occupied.has(key)
         ? `已占用 ${occupied.get(key).name}`
-        : planned.has(key)
-          ? "待确认预览"
+        : planCount
+          ? `待确认预览${planCount > 1 ? ` ${planCount} 盒` : ""}`
           : "可用";
       return `${base} 第${safeStack + 1}叠 ${state}${
         key === selectedCellKey ? " 已选中起点" : ""
@@ -3209,6 +3441,17 @@ function SeatPicker({
       layer.rows * layer.cols * layer.stacks
     } 盒位`;
   }
+  const groupSummary = (() => {
+    if (!groupPlan || !groupPlan.length) return "";
+    const strip = (value) => value.replace(`${container.name} / `, "");
+    const first = strip(placementLabel(container, groupPlan[0]));
+    const last = strip(
+      placementLabel(container, groupPlan[groupPlan.length - 1]),
+    );
+    return groupPlan.length === 1
+      ? `${groupPlan.length} 盒：${first}`
+      : `${groupPlan.length} 盒：${first} → ${last}`;
+  })();
   const seatGrid = (
     <div
       className="w-seat-grid"
@@ -3237,7 +3480,13 @@ function SeatPicker({
                 aria-label={cellLabel(row, col)}
                 aria-pressed={status === "selected"}
                 onClick={() => pickCell(row, col)}
-              />
+              >
+                {isSlot && (planned.get(`${row}:${col}`) || 0) > 1 && (
+                  <span className="w-plan-count" aria-hidden="true">
+                    {planned.get(`${row}:${col}`)}
+                  </span>
+                )}
+              </button>
             );
           })}
         </React.Fragment>
@@ -3251,7 +3500,7 @@ function SeatPicker({
           <Container3D
             container={container}
             boxes={boxes}
-            preview={preview || []}
+            preview={planPlacements}
             selected={
               isSlot && selectedRow >= 0 && selectedCol >= 0
                 ? positionKey({
@@ -3296,16 +3545,6 @@ function SeatPicker({
           全屏选择位置
         </button>
       </div>
-      {mode !== "shelf" && (
-        <>
-          <div className="w-seat-scroll">
-            <div className="w-seat-wrap">{seatGrid}</div>
-          </div>
-          {cols > 6 && (
-            <p className="w-seat-scroll-hint">左右滑动查看全部列</p>
-          )}
-        </>
-      )}
       <div className={`w-dials${isSlot ? "" : " is-single"}`}>
         <ArcDial
           label="层"
@@ -3327,6 +3566,53 @@ function SeatPicker({
           />
         )}
       </div>
+      {mode !== "shelf" && (
+        <>
+          <div className="w-seat-scroll">
+            <div className="w-seat-wrap">{seatGrid}</div>
+          </div>
+          {cols > 6 && (
+            <p className="w-seat-scroll-hint">左右滑动查看全部列</p>
+          )}
+        </>
+      )}
+      {isSlot && (
+        <div className="w-group-mode" role="group" aria-label="成组方式">
+          <button
+            type="button"
+            className={order === "stack" ? "selected" : ""}
+            aria-pressed={order === "stack"}
+            onClick={() => onOrderChange("stack")}
+          >
+            竖叠成列
+          </button>
+          <button
+            type="button"
+            className={order === "row" ? "selected" : ""}
+            aria-pressed={order === "row"}
+            onClick={() => onOrderChange("row")}
+          >
+            逐行铺满
+          </button>
+        </div>
+      )}
+      {groupSummary && (
+        <p className="w-group-summary" role="status">
+          {groupSummary}
+        </p>
+      )}
+      {groupPlanError && !groupPlan?.length && (
+        <p
+          className={
+            /^点击/.test(groupPlanError)
+              ? "w-muted w-small"
+              : "w-error"
+          }
+          role={/^点击/.test(groupPlanError) ? undefined : "alert"}
+        >
+          {groupPlanError}
+        </p>
+      )}
       <p className="w-placement-summary" role="status">
         {summary}
       </p>
@@ -3335,7 +3621,7 @@ function SeatPicker({
           container={container}
           mode={mode}
           boxes={boxes}
-          preview={preview || []}
+          preview={planPlacements}
           hud={hud}
           start={start}
           activeShelfId={layer.id}
@@ -3364,11 +3650,13 @@ function PositionPicker({
   container,
   shelfStats,
   preview,
-  order,
+  order = "stack",
   onOrderChange,
   start,
   boxes = [],
   hud = null,
+  groupPlan = null,
+  groupPlanError = "",
   displayLayer,
   onSlotChange,
   onShelfChange,
@@ -3405,17 +3693,16 @@ function PositionPicker({
           preview={preview}
           start={start}
           hud={hud}
+          groupPlan={groupPlan}
+          groupPlanError={groupPlanError}
+          order={order}
+          onOrderChange={onOrderChange}
           displayLayer={displayLayer}
           onSlotChange={onSlotChange}
           onShelfChange={onShelfChange}
           onLineChange={onLineChange}
         />
-        <Field label="铺位顺序">
-          <select value={order} onChange={(e) => onOrderChange(e.target.value)}>
-            <option value="row">先逐行铺满，再向上叠放</option>
-            <option value="stack">先叠满当前行列，再放下一列</option>
-          </select>
-        </Field>
+
       </div>
     );
   }
@@ -3429,6 +3716,10 @@ function PositionPicker({
           preview={preview}
           start={start}
           hud={hud}
+          groupPlan={groupPlan}
+          groupPlanError={groupPlanError}
+          order={order}
+          onOrderChange={onOrderChange}
           displayLayer={displayLayer}
           onSlotChange={onSlotChange}
           onShelfChange={onShelfChange}
@@ -3446,6 +3737,10 @@ function PositionPicker({
         preview={preview}
         start={start}
         hud={hud}
+        groupPlan={groupPlan}
+        groupPlanError={groupPlanError}
+        order={order}
+        onOrderChange={onOrderChange}
         displayLayer={displayLayer}
         onSlotChange={onSlotChange}
         onShelfChange={onShelfChange}
@@ -3596,7 +3891,18 @@ function ShelfCapacityList({ stats, selectedShelf, preview, onSelect }) {
 }
 
 /* ==================== 子组件：容器内样本盒表 ==================== */
-function BoxTable({ placed, state, container, locationMode, onInspect }) {
+function BoxTable({
+  placed,
+  state,
+  container,
+  locationMode,
+  onInspect,
+  selectedIds = [],
+  onToggle,
+  onToggleAll,
+  onBatchUnpack,
+  busy = false,
+}) {
   if (!placed.length) {
     return (
       <p className="w-muted">
@@ -3604,38 +3910,75 @@ function BoxTable({ placed, state, container, locationMode, onInspect }) {
       </p>
     );
   }
+  const selected = new Set(selectedIds);
+  const allSelected = placed.every((box) => selected.has(box.id));
   return (
-    <div className="p-table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>样本盒</th>
-            <th>录入人</th>
-            <th>样本数</th>
-            <th>安放位置</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {placed.map((b) => (
-            <tr key={b.id}>
-              <td data-label="样本盒">{b.name}</td>
-              <td data-label="录入人">{b.operator}</td>
-              <td data-label="样本数">
-                {state.samples.filter((s) => s.boxId === b.id).length}
-              </td>
-              <td data-label="安放位置">
-                {placementLabel(container, b.placement)}
-              </td>
-              <td data-label="操作">
-                <button type="button" onClick={() => onInspect(b)}>
-                  {locationMode === "slot" ? "定位并移出" : "移出"}
-                </button>
-              </td>
+    <div className="w-boxes-table">
+      <div className="w-boxes-toolbar">
+        <label className="w-check">
+          <input
+            type="checkbox"
+            checked={allSelected}
+            onChange={(event) => onToggleAll?.(event.target.checked)}
+            aria-label="全选样本盒"
+          />
+          全选
+        </label>
+        <span className="w-muted w-small">已选 {selected.size} 盒</span>
+        <button
+          type="button"
+          className="p-secondary w-batch-unpack"
+          disabled={busy || !selected.size}
+          onClick={() => onBatchUnpack?.()}
+        >
+          批量移出 {selected.size} 盒
+        </button>
+      </div>
+      <div className="p-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th className="w-check-cell">
+                <span className="w-visually-hidden">选择</span>
+              </th>
+              <th>样本盒</th>
+              <th>录入人</th>
+              <th>样本数</th>
+              <th>安放位置</th>
+              <th>操作</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {placed.map((b) => (
+              <tr key={b.id} className={selected.has(b.id) ? "is-checked" : ""}>
+                <td data-label="选择" className="w-check-cell">
+                  <label className="w-check-cell-label">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(b.id)}
+                      onChange={() => onToggle?.(b.id)}
+                      aria-label={`选择样本盒 ${b.name}`}
+                    />
+                  </label>
+                </td>
+                <td data-label="样本盒">{b.name}</td>
+                <td data-label="录入人">{b.operator}</td>
+                <td data-label="样本数">
+                  {state.samples.filter((s) => s.boxId === b.id).length}
+                </td>
+                <td data-label="安放位置">
+                  {placementLabel(container, b.placement)}
+                </td>
+                <td data-label="操作">
+                  <button type="button" onClick={() => onInspect(b)}>
+                    {locationMode === "slot" ? "定位并移出" : "移出"}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

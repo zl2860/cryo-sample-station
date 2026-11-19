@@ -3907,3 +3907,210 @@
     animation: none;
   }
 }
+
+/* ============================================================
+   task-30：批量移出 / 成组安放 / 拨盘上移
+   ============================================================ */
+/* ---------- 容器内样本盒：多选 + 批量移出 ---------- */
+.w-boxes-table {
+  min-width: 0;
+}
+.w-boxes-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 6px 2px;
+}
+.warehouse .w-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.warehouse .w-check input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.warehouse .w-batch-unpack {
+  margin-left: auto;
+  min-height: 36px;
+  font-size: 12px;
+}
+.warehouse .w-boxes-table .w-check-cell {
+  width: 40px;
+  min-width: 40px;
+  padding-right: 0;
+}
+.warehouse .w-boxes-table input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.warehouse .w-boxes-table tbody tr.is-checked td {
+  background: var(--primary-soft);
+}
+.w-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* 批量移出弹层内的已选盒 chips */
+.warehouse .w-unpack-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.w-unpack-chip {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 成组安放：方式切换 + 组摘要 ---------- */
+.warehouse .w-group-mode {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.portal .warehouse .w-group-mode button {
+  flex: 1 1 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.portal .warehouse .w-group-mode button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.portal .warehouse .w-group-mode button.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+.warehouse .w-group-summary {
+  margin: 2px 0 4px;
+  padding: 6px 10px;
+  border: 1px solid #fedf89;
+  border-radius: 6px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+/* 桌面 sticky 提交区：成组确认 + 预览清单 */
+.w-pack-foot-actions {
+  display: flex;
+  gap: 8px;
+}
+.w-pack-foot-actions .p-secondary {
+  flex: none;
+  width: auto;
+}
+.w-pack-foot-actions .p-primary {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .warehouse .w-batch-unpack {
+    min-height: 44px;
+  }
+  .portal .warehouse .w-group-mode button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .warehouse .w-boxes-toolbar {
+    padding: 4px 0;
+  }
+  .warehouse .w-check {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .warehouse .w-boxes-table .w-check-cell {
+    width: 44px;
+    min-width: 44px;
+  }
+}
+
+/* 成组安放：座位格上的「本格计划 N 盒」角标（跨叠时同一行列聚合） */
+.portal .warehouse .w-seat-cell {
+  position: relative;
+}
+.w-plan-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--warning);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 手机端：复选框与样本盒名同一行，避免复选框独占一行 */
+.w-check-cell-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .warehouse .w-boxes .p-table-wrap tbody tr {
+    align-items: center;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td.w-check-cell {
+    flex: 0 0 auto;
+    width: 34px;
+    min-width: 34px;
+    padding: 0;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td.w-check-cell::before {
+    content: none;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td[data-label="样本盒"] {
+    flex: 1 1 auto;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td[data-label="样本盒"]::before {
+    content: none;
+  }
+}

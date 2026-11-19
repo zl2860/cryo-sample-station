@@ -168,13 +168,16 @@ const opacity = await page.locator('input[aria-label="线框透明度"]').count(
 check("透明线框滑杆存在", opacity > 0);
 
 // 5. move one box out and verify the count and history entry
-await page.locator(".w-boxes tbody tr").first().click().catch(() => {});
-await page.locator(".w-boxes button", { hasText: /定位并移出|移出/ }).first().click().catch(() => {});
-await page.waitForTimeout(800);
-const unpackReason = page.locator('input[aria-label="移出说明"], textarea[aria-label="移出说明"]');
+await page
+  .locator('.w-boxes-table tbody input[type="checkbox"]')
+  .first()
+  .check();
+await page.locator(".w-batch-unpack").click();
+await page.waitForTimeout(600);
+const unpackReason = page.getByLabel("移出原因");
 if (await unpackReason.count()) {
   await unpackReason.fill("E2E 移出验证");
-  await click(/^移出样本盒$/);
+  await click(/^确认移出 1 盒$/);
   await page.waitForTimeout(1800);
 }
 const placedAfter = await page.locator(".w-boxes h2").innerText().catch(() => "");
