@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { VoiceInput, spokenCode } from "../shared/voice-input.mjs";
 import { fitGrid } from "../shared/grid-layout.mjs";
 
-function setup({ deferredAbort = false } = {}) {
+function setup({ deferredAbort = false, silentStart = false } = {}) {
   const engines = [],
     states = [];
   const timers = new Map();
@@ -19,7 +19,7 @@ function setup({ deferredAbort = false } = {}) {
       const engine = {
         start() {
           this.onstart?.();
-          this.onaudiostart?.();
+          if (!silentStart) this.onaudiostart?.();
         },
         abort() {
           this.aborted = true;
@@ -184,6 +184,21 @@ test("unfinished background speech at confirmation cannot swallow or contaminate
   assert.equal(session.state.code, "");
   results(engines[1], ["002", true]);
   assert.equal(session.state.code, "002");
+});
+test("a session that never starts audio asks the operator to tap continue", () => {
+  const { session, flush } = setup({ silentStart: true });
+  session.start();
+  flush();
+  assert.equal(session.state.phase, "paused");
+  assert.equal(session.state.micActive, false);
+  assert.match(session.state.error, /继续收音/);
+});
+test("the startup watchdog is cleared once audio capture starts", () => {
+  const { session, flush } = setup();
+  session.start();
+  flush();
+  assert.notEqual(session.state.phase, "paused");
+  assert.equal(session.state.error, "");
 });
 test("silent endings recover immediately with a bounded retry budget", () => {
   const { session, engines, results, flush, timers } = setup();

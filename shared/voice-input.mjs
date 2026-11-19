@@ -76,6 +76,7 @@ export class VoiceInput {
     this.recovery = null;
     this.draining = null;
     this.watchdog = null;
+    this.startup = null;
     this.restarts = 0;
     this.generation = 0;
     this.engine = null;
@@ -171,6 +172,8 @@ export class VoiceInput {
         engine.onaudiostart = () => {
           if (generation === this.generation) {
             captureEnded = false;
+            this.cancel(this.startup);
+            this.startup = null;
             this.emit({
               phase: this.state.code ? "ready" : "listening",
               micActive: true,
@@ -197,6 +200,8 @@ export class VoiceInput {
           if (this.seen <= this.cursor) return;
           this.cancel(this.watchdog);
           this.watchdog = null;
+          this.cancel(this.startup);
+          this.startup = null;
           this.restarts = 0;
           const results = Array.from(event.results).slice(this.cursor);
           const raw = results.map((result) => result[0].transcript).join(" ");
@@ -214,6 +219,8 @@ export class VoiceInput {
         };
         engine.onerror = (event) => {
           if (generation !== this.generation) return;
+          this.cancel(this.startup);
+          this.startup = null;
           if (event.error === "no-speech" && this.recover()) return;
           this.disconnect();
           this.emit({
@@ -223,6 +230,8 @@ export class VoiceInput {
         };
         engine.onend = () => {
           if (generation !== this.generation) return;
+          this.cancel(this.startup);
+          this.startup = null;
           // Already released; don't abort and wait for a second `end`.
           engine.onresult =
             engine.onerror =
@@ -239,6 +248,24 @@ export class VoiceInput {
           });
         };
         engine.start();
+        // iOS can refuse or silently fail to begin a new recognition session
+        // outside a user gesture. Never leave the UI "listening" with a dead
+        // microphone: ask the operator to tap "继续收音" instead.
+        this.cancel(this.startup);
+        this.startup = this.schedule(() => {
+          this.startup = null;
+          if (
+            generation === this.generation &&
+            !this.state.micActive &&
+            !this.state.code
+          ) {
+            this.disconnect();
+            this.emit({
+              phase: "paused",
+              error: "未开始收音，请点「继续收音」再启动一次麦克风。",
+            });
+          }
+        }, 1200);
       } catch {
         this.disconnect();
         this.emit({
@@ -304,7 +331,7 @@ export class VoiceInput {
           !this.state.code
         )
           this.start();
-      }, 1500);
+      }, 1200);
     } else this.start();
   }
   retry() {
