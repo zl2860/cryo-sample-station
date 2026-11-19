@@ -50,6 +50,24 @@ CryoKeep-Demo-2026
 
 演示团队「项目仓库演示 · 测试数据」已包含 12 个样本盒、2 个容器和已安放的盒位，可直接体验 3D 仓库。运营后台：<http://127.0.0.1:8788/platform>，令牌 `CryoKeep-Operator-2026`（仅本机演示）。
 
+## 手机 App（PWA）
+
+手机端是可安装的 PWA（网页应用），不是 App Store / 安卓商店安装包。iPhone 的相机、麦克风与“添加到主屏幕”都要求**受信任的 HTTPS 地址**，本机 `http://127.0.0.1` 只适用于电脑。
+
+```sh
+npm run qa        # 或双击 打开项目仓库.command（演示数据，端口 8788）
+npm run phone     # 生成临时 HTTPS 地址（trycloudflare），写入 .data/phone-test-url.txt 并生成二维码
+```
+
+1. iPhone Safari 打开命令行输出的 `https://…trycloudflare.com` 地址。
+2. 用 `demo@cryokeep.example / CryoKeep-Demo-2026` 登录（或注册自己的团队），选择团队后会自动进入扫码录入。
+3. 点 Safari「分享」→「添加到主屏幕」，之后从桌面图标打开即为全屏 App；再次打开会直接进入录入页。
+4. 演示二维码：`.data/phone-test-qr.png`（每次启动隧道都会变化）。
+
+- 临时隧道地址每次运行都会变化，且没有可用性保证；正式使用请按 [deploy/README.md](deploy/README.md) 配置自己的 HTTPS 域名。
+- 摄像头扫码、文字识别、语音录入需要在 iPhone 真机上验收，桌面截图无法代替；验收步骤与效率记录表见 [docs/IPHONE-TEST.md](docs/IPHONE-TEST.md)。
+- 如果需要真正的 .ipa / .apk 安装包（App Store 或企业分发），需要再加一层原生壳（如 Capacitor）与 Apple/Google 签名证书，属于后续交付项。
+
 ## 开发与测试
 
 ```sh
@@ -65,6 +83,7 @@ npm run build
 npm run qa                          # http://127.0.0.1:8790, warehouse@cryokeep.example / CryoKeep-QA-2026
                                     # 运营后台 http://127.0.0.1:8790/platform，令牌 CryoKeep-Operator-2026
 npm run qa -- --reset               # 从 .data/warehouse-preview 重新播种演示数据
+npm run phone                       # 为手机测试生成临时 HTTPS 隧道地址与二维码
 npm run shots -- --out /tmp/ui      # 桌面 + 手机全页面截图
 node scripts/e2e-warehouse.mjs      # 仓库链路端到端检查（建盒 → DIY 容器 → 预览 → 安放 → 移出）
 ```

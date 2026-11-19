@@ -15,7 +15,8 @@
     "test": "node --test tests/*.test.mjs",
     "setup:ocr": "node scripts/build-ocr.mjs",
     "subscription": "node --env-file-if-exists=.env scripts/subscription.mjs",
-    "backup": "node --env-file-if-exists=.env scripts/backup.mjs"
+    "backup": "node --env-file-if-exists=.env scripts/backup.mjs",
+    "phone": "node scripts/phone-tunnel.mjs"
   },
   "dependencies": {
     "@zxing/browser": "^0.1.5",
