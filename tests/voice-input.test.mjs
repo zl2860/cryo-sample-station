@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { VoiceInput, spokenCode } from "../shared/voice-input.mjs";
 import { fitGrid } from "../shared/grid-layout.mjs";
 
-function setup({ deferredAbort = false, silentStart = false } = {}) {
+function setup({ deferredAbort = false, silentStart = false, staleReplay = "" } = {}) {
   const engines = [],
     states = [];
   const timers = new Map();
@@ -19,6 +19,13 @@ function setup({ deferredAbort = false, silentStart = false } = {}) {
       const engine = {
         start() {
           this.onstart?.();
+          if (staleReplay && engines.length > 1) {
+            this.onresult?.({
+              results: [
+                Object.assign([{ transcript: staleReplay }], { isFinal: true }),
+              ],
+            });
+          }
           if (!silentStart) this.onaudiostart?.();
         },
         abort() {
@@ -183,6 +190,20 @@ test("unfinished background speech at confirmation cannot swallow or contaminate
   });
   assert.equal(session.state.code, "");
   results(engines[1], ["002", true]);
+  assert.equal(session.state.code, "002");
+});
+test("a stale final replay from the previous session is ignored", () => {
+  const { session, engines } = setup({ staleReplay: "001" });
+  session.start();
+  session.engine.onresult?.({
+    results: [Object.assign([{ transcript: "001" }], { isFinal: true })],
+  });
+  assert.equal(session.state.code, "001");
+  session.retry();
+  assert.equal(session.state.code, "", "stale replay must not fill the new tube");
+  session.engine.onresult?.({
+    results: [Object.assign([{ transcript: "002" }], { isFinal: true })],
+  });
   assert.equal(session.state.code, "002");
 });
 test("a session that never starts audio asks the operator to tap continue", () => {

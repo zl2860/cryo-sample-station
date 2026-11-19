@@ -77,6 +77,9 @@ export class VoiceInput {
     this.draining = null;
     this.watchdog = null;
     this.startup = null;
+    this.audioStarted = false;
+    this.freshAt = 0;
+    this.staleCode = "";
     this.restarts = 0;
     this.generation = 0;
     this.engine = null;
@@ -157,6 +160,9 @@ export class VoiceInput {
         let captureEnded = false;
         this.cursor = this.seen = 0;
         this.tailFinal = true;
+        this.audioStarted = false;
+        this.freshAt = Date.now();
+        this.staleCode = this.lastFinalCode || "";
         engine.lang = this.lang;
         engine.continuous = true;
         engine.interimResults = true;
@@ -172,6 +178,7 @@ export class VoiceInput {
         engine.onaudiostart = () => {
           if (generation === this.generation) {
             captureEnded = false;
+            this.audioStarted = true;
             this.cancel(this.startup);
             this.startup = null;
             this.emit({
@@ -192,6 +199,21 @@ export class VoiceInput {
             (result) => result.isFinal,
           );
           if (!this.accepting) return;
+          // iOS can replay the previous session's final result right after a
+          // fresh start (before audio capture begins). Never let that stale
+          // reading pass as the new tube.
+          const replay = Array.from(event.results);
+          if (
+            !this.audioStarted &&
+            replay.length === 1 &&
+            replay[0].isFinal &&
+            this.staleCode &&
+            spokenCode(replay[0][0].transcript).code === this.staleCode &&
+            Date.now() - this.freshAt < 1200
+          ) {
+            this.seen = 0;
+            return;
+          }
           // Some engines restart the result list for a new utterance instead of
           // appending. After "重录/继续" we cleared `code`, so a result list that
           // is not longer than the cursor means the engine started over; read it
@@ -215,7 +237,10 @@ export class VoiceInput {
             micActive: !captureEnded,
           });
           // Keep the microphone warm, but don't overwrite a complete tube number.
-          if (final && this.state.code) this.accepting = false;
+          if (final && this.state.code) {
+            this.lastFinalCode = this.state.code;
+            this.accepting = false;
+          }
         };
         engine.onerror = (event) => {
           if (generation !== this.generation) return;
@@ -265,7 +290,12 @@ export class VoiceInput {
               error: "未开始收音，请点「继续收音」再启动一次麦克风。",
             });
           }
-        }, 1200);
+        }, 2500);
+        // A few engines never emit `audiostart`; stop treating results as
+        // possible stale replays after a short grace period.
+        this.schedule(() => {
+          this.audioStarted = true;
+        }, 900);
       } catch {
         this.disconnect();
         this.emit({
@@ -356,6 +386,7 @@ export class VoiceInput {
     this.emit({ phase: this.state.code ? "ready" : "paused" });
   }
   reset() {
+    this.lastFinalCode = "";
     this.disconnect();
     this.emit({
       phase: "idle",
