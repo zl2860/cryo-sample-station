@@ -153,7 +153,7 @@ const placedTitle = await page.locator(".w-boxes h2").innerText().catch(() => ""
 check("安放后容器内样本盒计数", /3/.test(placedTitle), placedTitle);
 
 // 4. 3D canvas exists and rendered a non-empty scene
-const canvasBox = await page.locator(".w-canvas canvas").boundingBox().catch(() => null);
+const canvasBox = await page.locator(".w-view .w-canvas canvas").first().boundingBox().catch(() => null);
 check("3D 画布已渲染", !!canvasBox && canvasBox.width > 200, JSON.stringify(canvasBox));
 const controls = await page.locator(".w-3d-buttons button").allInnerTexts();
 check(

@@ -3606,3 +3606,304 @@
     transition: none;
   }
 }
+
+/* ============================================================
+   顺序安放第 2 步：内联 Container3D（紧凑） + 全屏 3D 选位
+   ============================================================ */
+.w-inline-3d {
+  position: relative;
+  margin: 0 0 8px;
+}
+.w-3d.is-compact {
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: #0f1722;
+}
+.w-3d.is-compact .w-canvas {
+  height: 240px;
+  min-height: 0;
+}
+.portal .warehouse .w-full3d-open {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(230, 238, 247, 0.24);
+  border-radius: 8px;
+  background: rgba(13, 21, 31, 0.74);
+  color: #e6edf5;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+.portal .warehouse .w-full3d-open:hover:not(:disabled) {
+  border-color: rgba(230, 238, 247, 0.42);
+  background: rgba(13, 21, 31, 0.9);
+  color: #ffffff;
+}
+
+/* 全屏 3D 选位 overlay */
+.w-full3d {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  display: flex;
+  background: rgba(6, 10, 16, 0.84);
+  animation: w-full3d-fade 0.2s ease-out;
+}
+.w-full3d-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: #0b1016;
+  outline: none;
+  animation: w-full3d-in 0.2s ease-out;
+}
+.w-full3d-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex: none;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  border-bottom: 1px solid rgba(230, 238, 247, 0.12);
+  color: #e6edf5;
+}
+.w-full3d-titles {
+  min-width: 0;
+}
+.w-full3d-titles h2 {
+  color: #f2f5f9;
+  font-size: 16px;
+  font-weight: 600;
+}
+.w-full3d-titles p {
+  margin-top: 2px;
+  color: #9aa8b6;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.portal .warehouse .w-full3d-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid rgba(230, 238, 247, 0.16);
+  border-radius: 8px;
+  background: transparent;
+  color: #e6edf5;
+}
+.portal .warehouse .w-full3d-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+.w-full3d-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 12px;
+}
+.w-full3d-body .w-3d {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: #0f1722;
+}
+.w-full3d-body .w-canvas {
+  flex: 1;
+  height: auto;
+  min-height: 220px;
+}
+.w-full3d-body .w-3d-tools {
+  border-bottom-color: rgba(230, 238, 247, 0.12);
+  background: rgba(15, 23, 34, 0.92);
+}
+.w-full3d-body .w-3d-layer,
+.w-full3d-body .w-3d-selection,
+.w-full3d-body .w-3d-hint,
+.w-full3d-body .w-3d-opacity {
+  color: #9aa8b6;
+}
+.warehouse .w-full3d-body .w-3d-layer select {
+  border: 1px solid rgba(230, 238, 247, 0.16);
+  background: #151d28;
+  color: #e6edf5;
+}
+.warehouse .w-full3d-body .w-3d-buttons button {
+  color: #c3cfdb;
+}
+.warehouse .w-full3d-body .w-3d-buttons button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+.w-full3d-body .w-3d-footer {
+  border-top-color: rgba(230, 238, 247, 0.12);
+  background: rgba(15, 23, 34, 0.92);
+  color: #9aa8b6;
+}
+.w-full3d-body .w-legend > span {
+  color: #9aa8b6;
+}
+.w-full3d-body .w-3d-error {
+  color: #fecaca;
+}
+.w-full3d-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(230, 238, 247, 0.12);
+  background: #0b1016;
+}
+.w-stack-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #c3cfdb;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.w-stack-step-label {
+  color: #9aa8b6;
+}
+.portal .warehouse .w-stack-step button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid rgba(230, 238, 247, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e6edf5;
+}
+.portal .warehouse .w-stack-step button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+.portal .warehouse .w-stack-step button:disabled {
+  opacity: 0.4;
+}
+.w-stack-step-value {
+  min-width: 100px;
+  color: #e6edf5;
+  text-align: center;
+}
+.w-full3d-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.portal .warehouse .w-full3d-cancel,
+.portal .warehouse .w-full3d-apply {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.portal .warehouse .w-full3d-cancel {
+  border: 1px solid rgba(230, 238, 247, 0.2);
+  background: transparent;
+  color: #e6edf5;
+}
+.portal .warehouse .w-full3d-cancel:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+.portal .warehouse .w-full3d-apply {
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+}
+.portal .warehouse .w-full3d-apply:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+.portal .warehouse .w-full3d-apply:disabled {
+  opacity: 0.5;
+}
+@keyframes w-full3d-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes w-full3d-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 760px) {
+  .w-3d.is-compact .w-canvas {
+    height: 232px;
+    min-height: 0;
+  }
+  .portal .warehouse .w-full3d-open {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .w-full3d-head {
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  }
+  .w-full3d-titles h2 {
+    font-size: 15px;
+  }
+  .w-full3d-body {
+    padding: 6px 8px;
+  }
+  .w-full3d-body .w-canvas {
+    min-height: 240px;
+  }
+  .w-full3d-foot {
+    gap: 8px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  }
+  .w-stack-step {
+    font-size: 13px;
+  }
+  .w-stack-step-value {
+    min-width: 88px;
+  }
+  .w-full3d-actions {
+    width: 100%;
+  }
+  .portal .warehouse .w-full3d-cancel,
+  .portal .warehouse .w-full3d-apply {
+    flex: 1;
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-full3d,
+  .w-full3d-panel {
+    animation: none;
+  }
+}

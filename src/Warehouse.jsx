@@ -13,6 +13,8 @@ import {
   FolderOpen,
   Layers,
   MapPin,
+  Maximize2,
+  Minus,
   Plus,
   Search,
   SlidersHorizontal,
@@ -20,7 +22,6 @@ import {
   X,
 } from "lucide-react";
 import Container3D from "./Container3D";
-import PlacementPreview3D from "./PlacementPreview3D";
 import {
   capacity,
   containerSlots,
@@ -710,6 +711,7 @@ export default function Warehouse({
     },
     start,
     boxes: placed,
+    hud,
     displayLayer: layer,
     onSlotChange: (value) => {
       setStart(value);
@@ -2514,6 +2516,283 @@ function BoxPicker({
   );
 }
 
+/* ==================== 全屏 3D 选位（顺序安放第 2 步） ==================== */
+function FullscreenPositionPicker({
+  container,
+  mode,
+  boxes,
+  preview,
+  hud,
+  start,
+  activeShelfId,
+  onSlotChange,
+  onShelfChange,
+  onLineChange,
+  onClose,
+}) {
+  const panel = useRef();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const shelves = container.shelves;
+  const isSlot = mode === "slot";
+  const isRow = mode === "row";
+  const isCol = mode === "col";
+  const slotSel = isSlot ? parseSlotStart(start, shelves) : null;
+  const lineSel = isRow || isCol ? parseLineStart(start) : null;
+  const fallbackShelfId = activeShelfId || shelves[0]?.id || "";
+  const [draft, setDraft] = useState(() => {
+    if (isSlot)
+      return slotSel
+        ? { shelfId: slotSel.shelfId, row: slotSel.row, col: slotSel.col, stack: slotSel.stack }
+        : { shelfId: fallbackShelfId, row: null, col: null, stack: 0 };
+    if (isRow)
+      return lineSel && Number.isInteger(lineSel.index)
+        ? { shelfId: lineSel.shelfId, row: lineSel.index }
+        : { shelfId: fallbackShelfId, row: null };
+    if (isCol)
+      return lineSel && Number.isInteger(lineSel.index)
+        ? { shelfId: lineSel.shelfId, col: lineSel.index }
+        : { shelfId: fallbackShelfId, col: null };
+    return { shelfId: fallbackShelfId };
+  });
+  const [displayLayer, setDisplayLayer] = useState("all");
+  const draftShelf =
+    shelves.find((shelf) => shelf.id === draft.shelfId) || shelves[0];
+  const maxStack = Math.max(0, (draftShelf?.stacks || 1) - 1);
+  const stack = Math.min(Math.max(0, draft.stack ?? 0), maxStack);
+  const valid = isSlot
+    ? draft.row !== null && draft.col !== null
+    : isRow
+      ? draft.row !== null
+      : isCol
+        ? draft.col !== null
+        : !!draft.shelfId;
+  const layerIdx = Math.max(0, shelves.indexOf(draftShelf));
+  const selectedKey =
+    isSlot && draft.row !== null && draft.col !== null
+      ? positionKey({
+          shelfId: draft.shelfId,
+          row: draft.row,
+          col: draft.col,
+          stack,
+        })
+      : undefined;
+  useEffect(() => {
+    const previous = document.activeElement;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const timer = setTimeout(() => panel.current?.focus(), 0);
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeRef.current?.();
+        return;
+      }
+      if (event.key !== "Tab" || !panel.current) return;
+      const nodes = [
+        ...panel.current.querySelectorAll(
+          'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]',
+        ),
+      ].filter((node) => node.offsetParent !== null);
+      if (!nodes.length) return;
+      const first = nodes[0],
+        last = nodes.at(-1);
+      if (
+        event.shiftKey &&
+        (document.activeElement === first ||
+          document.activeElement === panel.current)
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = overflow;
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, []);
+  const summary = (() => {
+    if (isSlot) {
+      return draft.row !== null && draft.col !== null
+        ? `第 ${layerIdx + 1} 层 · 第 ${stack + 1} 叠 · 行 ${
+            draft.row + 1
+          } 列 ${draft.col + 1}`
+        : "点击 3D 中的格位选择位置";
+    }
+    if (isRow) {
+      return draft.row !== null
+        ? `第 ${layerIdx + 1} 层 · 第 ${draft.row + 1} 行`
+        : "点击行条带选择行";
+    }
+    if (isCol) {
+      return draft.col !== null
+        ? `第 ${layerIdx + 1} 层 · 第 ${draft.col + 1} 列`
+        : "点击列条带选择列";
+    }
+    return `第 ${layerIdx + 1} 层`;
+  })();
+  const apply = () => {
+    if (!valid) return;
+    if (isSlot) {
+      onSlotChange(
+        positionKey({
+          shelfId: draft.shelfId,
+          row: draft.row,
+          col: draft.col,
+          stack,
+        }),
+      );
+    } else if (isRow) {
+      onLineChange(startKeyOf(draft.shelfId, draft.row));
+    } else if (isCol) {
+      onLineChange(startKeyOf(draft.shelfId, draft.col));
+    } else {
+      onShelfChange(draft.shelfId);
+    }
+    onClose();
+  };
+  return (
+    <div
+      className="w-full3d"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        ref={panel}
+        className="w-full3d-panel"
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${container.name} 全屏选择位置`}
+      >
+        <header className="w-full3d-head">
+          <div className="w-full3d-titles">
+            <h2>{container.name} · 选择位置</h2>
+            <p aria-live="polite">{summary}</p>
+          </div>
+          <button
+            type="button"
+            className="w-full3d-close"
+            aria-label="关闭全屏 3D 选择"
+            onClick={onClose}
+          >
+            <X size={20} />
+          </button>
+        </header>
+        <div className="w-full3d-body">
+          <Container3D
+            container={container}
+            boxes={boxes}
+            preview={preview}
+            selected={selectedKey}
+            onSelect={
+              isSlot
+                ? (placement) =>
+                    setDraft((current) => ({
+                      ...current,
+                      shelfId: placement.shelfId,
+                      row: placement.row,
+                      col: placement.col,
+                    }))
+                : undefined
+            }
+            layer={displayLayer}
+            onLayerChange={isSlot ? setDisplayLayer : undefined}
+            precision={mode}
+            selectedShelf={draft.shelfId}
+            onSelectShelf={
+              mode === "shelf"
+                ? (shelfId) => setDraft({ shelfId })
+                : undefined
+            }
+            selectedRow={isRow ? draft.row ?? null : null}
+            selectedCol={isCol ? draft.col ?? null : null}
+            onSelectRow={
+              isRow
+                ? (shelfId, row) => setDraft({ shelfId, row })
+                : undefined
+            }
+            onSelectCol={
+              isCol
+                ? (shelfId, col) => setDraft({ shelfId, col })
+                : undefined
+            }
+            hud={hud}
+          />
+        </div>
+        <footer className="w-full3d-foot">
+          <div className="w-full3d-controls">
+            {isSlot && (
+              <div
+                className="w-stack-step"
+                role="group"
+                aria-label="选择叠"
+              >
+                <span className="w-stack-step-label">叠</span>
+                <button
+                  type="button"
+                  aria-label="上一叠"
+                  disabled={stack <= 0}
+                  onClick={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      stack: Math.max(0, stack - 1),
+                    }))
+                  }
+                >
+                  <Minus size={16} aria-hidden="true" />
+                </button>
+                <span className="w-stack-step-value">
+                  第 {stack + 1} 叠 / 共 {draftShelf?.stacks || 1} 叠
+                </span>
+                <button
+                  type="button"
+                  aria-label="下一叠"
+                  disabled={stack >= maxStack}
+                  onClick={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      stack: Math.min(maxStack, stack + 1),
+                    }))
+                  }
+                >
+                  <Plus size={16} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="w-full3d-actions">
+            <button
+              type="button"
+              className="w-full3d-cancel"
+              onClick={onClose}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="w-full3d-apply"
+              disabled={!valid}
+              onClick={apply}
+            >
+              使用这个位置
+            </button>
+          </div>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
 /* ==================== 子面板：选起始位置 ==================== */
 /* ==================== 2D 选位器：飞机选座 + 滚轮拨盘 ==================== */
 /* 半圆弧刻度拨盘：苹果相册水平/倾斜刻度盘样式（细弧 + 每值一刻度 + 拇指沿弧滑动） */
@@ -2684,6 +2963,7 @@ function SeatPicker({
   boxes,
   preview,
   start,
+  hud = null,
   displayLayer,
   onSlotChange,
   onShelfChange,
@@ -2709,6 +2989,7 @@ function SeatPicker({
     Math.max(0, selectedShelfIndex),
   );
   const [stackIndex, setStackIndex] = useState(slotSel?.stack ?? 0);
+  const [fullOpen, setFullOpen] = useState(false);
   // 3D / 其它入口改变选中位置时，拨盘与座位图跟随
   useEffect(() => {
     if (selectedShelfIndex >= 0) setLayerIndex(selectedShelfIndex);
@@ -2965,15 +3246,56 @@ function SeatPicker({
   );
   return (
     <div className="w-position w-placement">
-      <PlacementPreview3D
-        container={container}
-        mode={mode}
-        boxes={boxes}
-        preview={preview || []}
-        selection={selection}
-        activeShelfId={layer.id}
-        activeStack={safeStack}
-      />
+      <div className="w-inline-3d">
+        {!fullOpen && (
+          <Container3D
+            container={container}
+            boxes={boxes}
+            preview={preview || []}
+            selected={
+              isSlot && selectedRow >= 0 && selectedCol >= 0
+                ? positionKey({
+                    shelfId: layer.id,
+                    row: selectedRow,
+                    col: selectedCol,
+                    stack: safeStack,
+                  })
+                : undefined
+            }
+            onSelect={
+              isSlot
+                ? (placement) => onSlotChange(positionKey(placement))
+                : undefined
+            }
+            precision={mode}
+            selectedShelf={selection?.shelfId || layer.id}
+            onSelectShelf={mode === "shelf" ? onShelfChange : undefined}
+            selectedRow={isRow && selectedRow >= 0 ? selectedRow : null}
+            selectedCol={isCol && selectedCol >= 0 ? selectedCol : null}
+            onSelectRow={
+              isRow
+                ? (shelfId, row) => onLineChange(startKeyOf(shelfId, row))
+                : undefined
+            }
+            onSelectCol={
+              isCol
+                ? (shelfId, col) => onLineChange(startKeyOf(shelfId, col))
+                : undefined
+            }
+            hud={hud}
+            compact
+          />
+        )}
+        <button
+          type="button"
+          className="w-full3d-open"
+          onClick={() => setFullOpen(true)}
+          aria-label="全屏选择位置"
+        >
+          <Maximize2 size={15} aria-hidden="true" />
+          全屏选择位置
+        </button>
+      </div>
       {mode !== "shelf" && (
         <>
           <div className="w-seat-scroll">
@@ -3008,6 +3330,21 @@ function SeatPicker({
       <p className="w-placement-summary" role="status">
         {summary}
       </p>
+      {fullOpen && (
+        <FullscreenPositionPicker
+          container={container}
+          mode={mode}
+          boxes={boxes}
+          preview={preview || []}
+          hud={hud}
+          start={start}
+          activeShelfId={layer.id}
+          onSlotChange={onSlotChange}
+          onShelfChange={onShelfChange}
+          onLineChange={onLineChange}
+          onClose={() => setFullOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -3031,6 +3368,7 @@ function PositionPicker({
   onOrderChange,
   start,
   boxes = [],
+  hud = null,
   displayLayer,
   onSlotChange,
   onShelfChange,
@@ -3042,14 +3380,13 @@ function PositionPicker({
     ).length;
     return (
       <div className="w-position w-placement">
-        <PlacementPreview3D
+        <Container3D
           container={container}
-          mode="container"
           boxes={boxes}
           preview={preview || []}
-          selection={null}
-          activeShelfId=""
-          activeStack={0}
+          precision="container"
+          hud={hud}
+          compact
         />
         <p className="w-placement-summary" role="status">
           容器容量 {capacity(container)} 盒 · 当前已放 {usedInContainer}{" "}
@@ -3067,6 +3404,7 @@ function PositionPicker({
           boxes={boxes}
           preview={preview}
           start={start}
+          hud={hud}
           displayLayer={displayLayer}
           onSlotChange={onSlotChange}
           onShelfChange={onShelfChange}
@@ -3090,6 +3428,7 @@ function PositionPicker({
           boxes={boxes}
           preview={preview}
           start={start}
+          hud={hud}
           displayLayer={displayLayer}
           onSlotChange={onSlotChange}
           onShelfChange={onShelfChange}
@@ -3106,6 +3445,7 @@ function PositionPicker({
         boxes={boxes}
         preview={preview}
         start={start}
+        hud={hud}
         displayLayer={displayLayer}
         onSlotChange={onSlotChange}
         onShelfChange={onShelfChange}

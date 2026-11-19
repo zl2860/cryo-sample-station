@@ -27,6 +27,7 @@ export default function Container3D({
   onSelectRow,
   onSelectCol,
   hud = null,
+  compact = false,
 }) {
   const host = useRef(),
     commands = useRef(),
@@ -111,6 +112,18 @@ export default function Container3D({
     const center = new THREE.Vector3(0, height / 2, 0);
     const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
     const distance = Math.max(width, depth, height) * 1.4;
+    // 窄竖视口（手机全屏）时水平 FOV 不足：按容器+方向标签的包围尺寸与
+    // 垂直/水平 FOV 计算所需相机距离，保证整箱（含门、左右箭头、最底层标签）可见。
+    const halfWide = Math.max(width, depth) / 2 + 2.1;
+    const halfTall = height / 2 + 0.6;
+    const fitDistanceFor = (aspect) => {
+      const vFov = (camera.fov * Math.PI) / 180;
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+      const distanceV = halfTall / Math.tan(vFov / 2);
+      const distanceH = halfWide / Math.tan(hFov / 2);
+      return Math.max(distance, distanceV, distanceH) * 1.02;
+    };
+    let fitDistance = distance;
     camera.position.set(
       distance * 0.9,
       center.y + distance * 0.55,
@@ -736,8 +749,19 @@ export default function Container3D({
       const w = el.clientWidth,
         h = el.clientHeight;
       renderer.setSize(w, h);
-      camera.aspect = w / h;
+      const aspect = h > 0 ? w / h : 1;
+      camera.aspect = aspect;
       camera.updateProjectionMatrix();
+      // 竖屏/窄视口：沿当前观察方向拉远相机，避免左右与底部标签被裁切
+      if (aspect < 1.2) {
+        fitDistance = fitDistanceFor(aspect);
+        const offset = camera.position.clone().sub(controls.target);
+        if (offset.lengthSq() < 1e-6) offset.set(distance * 0.9, distance * 0.55, distance * 1.1);
+        offset.normalize().multiplyScalar(fitDistance);
+        camera.position.copy(controls.target).add(offset);
+        controls.update();
+        renderer.render(scene, camera);
+      }
     });
     observer.observe(el);
     commands.current = {
@@ -746,10 +770,11 @@ export default function Container3D({
       },
       reset() {
         controls.target.copy(center);
+        const fit = Math.max(fitDistance, distance);
         camera.position.set(
-          distance * 0.9,
-          center.y + distance * 0.55,
-          distance * 1.1,
+          fit * 0.9,
+          center.y + fit * 0.55,
+          fit * 1.1,
         );
         controls.update();
       },
@@ -809,7 +834,11 @@ export default function Container3D({
         ? `已选：${selectedShelfLabel} · 第 ${selectedCol + 1} 列`
         : "点击列条带选择起始列";
   return (
-    <section className="w-3d" aria-label="容器三维视图">
+    <section
+      className={`w-3d${compact ? " is-compact" : ""}`}
+      aria-label="容器三维视图"
+    >
+      {!compact && (
       <div className="w-3d-tools">
         <div className="w-3d-tools-left">
           {mode === "slot" && onLayerChange && (
@@ -880,6 +909,7 @@ export default function Container3D({
           </button>
         </div>
       </div>
+      )}
       <div className="w-canvas" ref={host}>
         {hud && (
           <div className="w-hud" role="status" aria-live="polite">
@@ -902,6 +932,7 @@ export default function Container3D({
           </p>
         )}
       </div>
+      {!compact && (
       <div className="w-3d-footer">
         <span className="w-3d-hint">
           {fallback
@@ -963,6 +994,7 @@ export default function Container3D({
           />
         </label>
       </div>
+      )}
     </section>
   );
 }
