@@ -126,17 +126,47 @@ test("denied permission and recognition ending do not cause automatic restart lo
   assert.equal(session.state.phase, "ready");
   assert.equal(engines.length, 2);
 });
-test("rerecording a final draft reuses the microphone and never replays its old result", () => {
+test("rerecording a final draft starts a fresh session and never replays the old result", () => {
   const { session, engines, results } = setup();
   session.start();
   results(engines[0], ["001A", true]);
   assert.equal(session.state.micActive, true);
+  const late = engines[0].onresult;
   session.retry();
-  assert.equal(engines.length, 1);
+  assert.equal(engines.length, 2, "retry must not depend on a possibly dead engine");
   assert.equal(session.state.code, "");
+  // A late callback from the old session cannot contaminate the new draft.
+  late?.({
+    results: [Object.assign([{ transcript: "999" }], { isFinal: true })],
+  });
+  assert.equal(session.state.code, "");
+  // The first utterance captured by the fresh session is the re-recorded one.
+  results(engines[1], ["002A", true]);
+  assert.equal(session.state.code, "002A");
+});
+test("a reused engine that stops producing results falls back to a fresh session", async () => {
+  const { session, engines, results, flush } = setup();
+  session.start();
   results(engines[0], ["001A", true]);
+  assert.equal(session.freeze(), "001A");
+  session.advance();
+  assert.equal(engines.length, 1, "active engine is reused after confirmation");
   assert.equal(session.state.code, "");
-  results(engines[0], ["001A", true], ["002A", true]);
+  flush();
+  await Promise.resolve();
+  assert.equal(engines.length, 2, "silent reused engine must be replaced");
+  results(engines[1], ["002A", true]);
+  assert.equal(session.state.code, "002A");
+});
+test("a reused engine that restarts result indices is still accepted", () => {
+  const { session, engines, results } = setup();
+  session.start();
+  results(engines[0], ["001A", true]);
+  assert.equal(session.freeze(), "001A");
+  session.advance();
+  // Some engines restart the result list instead of appending; index 0 now
+  // belongs to the new utterance even though the old cursor is 1.
+  results(engines[0], ["002A", false]);
   assert.equal(session.state.code, "002A");
 });
 test("unfinished background speech at confirmation cannot swallow or contaminate the next tube", () => {

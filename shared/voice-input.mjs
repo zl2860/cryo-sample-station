@@ -75,6 +75,7 @@ export class VoiceInput {
     this.cancel = (id) => cancel(id);
     this.recovery = null;
     this.draining = null;
+    this.watchdog = null;
     this.restarts = 0;
     this.generation = 0;
     this.engine = null;
@@ -99,6 +100,8 @@ export class VoiceInput {
   disconnect() {
     this.cancel(this.recovery);
     this.recovery = null;
+    this.cancel(this.watchdog);
+    this.watchdog = null;
     this.generation++;
     const engine = this.engine;
     this.engine = null;
@@ -185,7 +188,15 @@ export class VoiceInput {
           this.tailFinal = Array.from(event.results).every(
             (result) => result.isFinal,
           );
-          if (!this.accepting || this.seen <= this.cursor) return;
+          if (!this.accepting) return;
+          // Some engines restart the result list for a new utterance instead of
+          // appending. After "重录/继续" we cleared `code`, so a result list that
+          // is not longer than the cursor means the engine started over; read it
+          // from the beginning instead of waiting for indices that never arrive.
+          if (this.seen <= this.cursor) this.cursor = 0;
+          if (this.seen <= this.cursor) return;
+          this.cancel(this.watchdog);
+          this.watchdog = null;
           this.restarts = 0;
           const results = Array.from(event.results).slice(this.cursor);
           const raw = results.map((result) => result[0].transcript).join(" ");
@@ -280,12 +291,27 @@ export class VoiceInput {
         warning: "",
         error: "",
       });
+      // Reusing a live engine is fast on iOS, but some engines silently stop
+      // producing results after a final utterance. If nothing arrives shortly,
+      // fall back to a fresh recognition session instead of looking stuck.
+      this.cancel(this.watchdog);
+      this.watchdog = this.schedule(() => {
+        this.watchdog = null;
+        if (
+          this.accepting &&
+          this.state.micActive &&
+          this.seen <= this.cursor &&
+          !this.state.code
+        )
+          this.start();
+      }, 1500);
     } else this.start();
   }
   retry() {
-    // A final result has an immutable index, so another tube/read can reuse
-    // the live microphone. Interim revisions still require isolation.
-    this.advance();
+    // "重录" is an explicit user request for a new reading. Reusing the live
+    // engine can appear stuck on engines that stopped delivering results after
+    // a final utterance, so always start a fresh recognition session here.
+    this.start();
   }
   edit(code) {
     this.disconnect();
