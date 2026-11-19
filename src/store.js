@@ -235,7 +235,11 @@ export async function dispatch(type, data) {
 export async function request(path, options = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const timeout = setTimeout(() => controller.abort(), 20000);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 20000);
   options.signal?.addEventListener("abort", abort, { once: true });
   if (options.signal?.aborted) controller.abort();
   try {
@@ -268,6 +272,23 @@ export async function request(path, options = {}) {
       throw err;
     }
     return data;
+  } catch (e) {
+    // 已带状态码/错误码的响应错误原样抛出，只包装网络层异常（断网、超时）。
+    if (e && typeof e === "object" && e.status !== undefined) throw e;
+    const aborted =
+      timedOut || controller.signal.aborted || e?.name === "AbortError";
+    throw Object.assign(
+      new Error(
+        aborted
+          ? "请求超时，请检查网络后重试"
+          : "网络连接失败，请检查网络后重试",
+      ),
+      {
+        status: 0,
+        code: aborted ? "TIMEOUT" : "NETWORK",
+        cause: e,
+      },
+    );
   } finally {
     clearTimeout(timeout);
     options.signal?.removeEventListener("abort", abort);

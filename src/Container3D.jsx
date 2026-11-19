@@ -519,9 +519,19 @@ export default function Container3D({
     };
   }, [sceneKey]);
   useEffect(() => commands.current?.auto(auto), [auto, sceneKey]);
-  const selectedShelfName = container.shelves.find(
+  const selectedShelfIndex = container.shelves.findIndex(
     (s) => s.id === selectedShelf,
-  )?.name;
+  );
+  const selectedShelfLayer =
+    selectedShelfIndex >= 0 ? container.shelves[selectedShelfIndex] : null;
+  // 层名允许重复，选中态带上层序号避免歧义
+  const selectedShelfLabel = selectedShelfLayer
+    ? `第 ${selectedShelfIndex + 1} 层${
+        selectedShelfLayer.name === `第 ${selectedShelfIndex + 1} 层`
+          ? ""
+          : ` · ${selectedShelfLayer.name}`
+      }`
+    : "";
   return (
     <section className="w-3d" aria-label="容器三维视图">
       <div className="w-3d-tools">
@@ -545,9 +555,7 @@ export default function Container3D({
           )}
           {mode === "shelf" && (
             <span className="w-3d-selection" aria-live="polite">
-              {selectedShelf && selectedShelfName
-                ? `已选：${selectedShelfName}`
-                : "点击层选择起始层"}
+              {selectedShelf ? `已选：${selectedShelfLabel}` : "点击层选择起始层"}
             </span>
           )}
         </div>

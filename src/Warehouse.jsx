@@ -712,26 +712,28 @@ export default function Warehouse({
                           </p>
                         )}
                       </div>
-                      <div className="w-inline">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQueue(candidateBoxes.map((b) => b.id));
-                            setPreview(null);
-                          }}
-                        >
-                          全选当前列表
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQueue([]);
-                            setPreview(null);
-                          }}
-                        >
-                          清空选择
-                        </button>
-                      </div>
+                      {candidateBoxes.length > 0 && (
+                        <div className="w-inline">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQueue(candidateBoxes.map((b) => b.id));
+                              setPreview(null);
+                            }}
+                          >
+                            全选当前列表
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQueue([]);
+                              setPreview(null);
+                            }}
+                          >
+                            清空选择
+                          </button>
+                        </div>
+                      )}
                       {queue.length > 0 && (
                         <>
                           <div className="w-order-heading">
@@ -1316,16 +1318,20 @@ function ShelfMap({ container, boxes, preview, layer, selected, onSelect }) {
         </select>
       </Field>
       {visible.map((s) => {
+        const layerIndex = container.shelves.indexOf(s);
+        const layerLabel = `第 ${layerIndex + 1} 层${
+          s.name === `第 ${layerIndex + 1} 层` ? "" : ` · ${s.name}`
+        }`;
         if (stack >= s.stacks)
           return (
             <p className="w-muted" key={s.id}>
-              {s.name} 没有第 {stack + 1} 叠。
+              {layerLabel} 没有第 {stack + 1} 叠。
             </p>
           );
         return (
           <div className="w-map-layer" key={s.id}>
             <h3>
-              {s.name} · {s.rows} 行 × {s.cols} 列 × {s.stacks} 高
+              {layerLabel} · {s.rows} 行 × {s.cols} 列 × {s.stacks} 高
             </h3>
             <div className="w-map-scroll">
               <div

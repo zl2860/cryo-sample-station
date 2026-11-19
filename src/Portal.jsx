@@ -19,6 +19,7 @@ import {
   Menu,
   Copy,
   Check,
+  X,
 } from "lucide-react";
 import App from "./App";
 import {
@@ -165,21 +166,39 @@ const describeOperation = (op, state) => {
   return data.id || "—";
 };
 async function api(route, data, method = "POST", teamId) {
-  const res = await fetch(route, {
-    method,
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CryoKeep-Client": "web",
-      ...(activeUserId ? { "X-User-Id": activeUserId } : {}),
-      ...(teamId ? { "X-Team-Id": teamId } : {}),
-    },
-    ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
-  });
-  const body = await res.json();
+  let res;
+  try {
+    res = await fetch(route, {
+      method,
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CryoKeep-Client": "web",
+        ...(activeUserId ? { "X-User-Id": activeUserId } : {}),
+        ...(teamId ? { "X-Team-Id": teamId } : {}),
+      },
+      ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+    });
+  } catch (e) {
+    throw Object.assign(new Error("网络连接失败，请检查网络后重试"), {
+      status: 0,
+      code: "NETWORK",
+      cause: e,
+    });
+  }
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    throw Object.assign(new Error("服务连接异常，请检查网络后重试"), {
+      status: res.ok ? 502 : res.status,
+    });
+  }
   if (!res.ok)
     throw Object.assign(new Error(body.error || "请求失败"), {
       status: res.status,
+      code: body.code,
+      details: body.details,
     });
   return body;
 }
@@ -497,9 +516,11 @@ function Workspace({ user, initialTeam }) {
       isOnboardingDismissed(initialTeam.id),
     ),
     [exporting, setExporting] = useState(false),
-    [exportError, setExportError] = useState("");
+    [exportError, setExportError] = useState(""),
+    [toast, setToast] = useState(null);
   const view = useStore();
   const autoRecorded = useRef(false);
+  const toastTimer = useRef(null);
   const editable =
     ["trial", "active"].includes(team.status) && team.expires > Date.now();
   const manage = ["owner", "admin"].includes(team.role),
@@ -545,6 +566,7 @@ function Workspace({ user, initialTeam }) {
       return true;
     } catch (e) {
       setError(e.message);
+      showToast(e.message, "error");
     } finally {
       setBusy(false);
     }
@@ -580,6 +602,7 @@ function Workspace({ user, initialTeam }) {
       });
       await acceptServerState(result.state);
       setNotice("变更已保存，操作记录已留存。");
+      showToast("变更已保存，操作记录已留存。", "success");
     });
   }
   async function downloadTeamJson() {
@@ -649,6 +672,13 @@ function Workspace({ user, initialTeam }) {
     setError("");
     setNotice("");
   }
+  function showToast(text, type = "error") {
+    if (!text) return;
+    setToast({ text, type });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4500);
+  }
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   const stored = view.state.samples.filter(
     (s) => s.inventoryStatus === "stored",
   ).length;
@@ -1376,6 +1406,26 @@ function Workspace({ user, initialTeam }) {
           )}
         </main>
       </div>
+      {toast && (
+        <div
+          className={`p-toast ${toast.type === "error" ? "is-error" : "is-success"}`}
+          role={toast.type === "error" ? "alert" : "status"}
+          aria-live={toast.type === "error" ? "assertive" : "polite"}
+        >
+          <span className="p-toast-text">{toast.text}</span>
+          <button
+            type="button"
+            className="p-toast-close"
+            aria-label="关闭提示"
+            onClick={() => {
+              clearTimeout(toastTimer.current);
+              setToast(null);
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1433,6 +1433,60 @@
   background: #0b0f14;
 }
 
+/* ---------- 全局操作提示（Toast） ---------- */
+.portal .p-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.16);
+  transform: translateX(-50%);
+}
+.portal .p-toast.is-error {
+  border-color: #fecdca;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.portal .p-toast.is-success {
+  border-color: #abefc6;
+  background: var(--success-soft);
+  color: var(--success);
+}
+.portal .p-toast-text {
+  flex: 1;
+  min-width: 0;
+}
+.portal .p-toast-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+}
+.portal .p-toast-close:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.06);
+  opacity: 1;
+}
+
 /* ---------- 响应式 ---------- */
 @media (max-width: 1024px) {
   .p-steps {
@@ -1508,6 +1562,11 @@
   }
   .p-onboarding-actions {
     gap: 8px;
+  }
+  .portal .p-toast {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 24px);
+    padding: 10px;
   }
   .portal .p-table-wrap table.p-table-fluid {
     min-width: 0 !important;
