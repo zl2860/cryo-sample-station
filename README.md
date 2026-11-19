@@ -8,6 +8,8 @@
 
 - 条码 / 二维码连续识别，逐格入盒；手写或印刷标签可切换文字识别；支持语音逐位录入。
 - 图片标签：标签本身就是一张图时，拍照/选图后直接作为该管标签入格（不做 OCR），本地保存并同步云端，样本详情与 CSV 可查。
+- 首次使用有 5 步导航教程（顶部信息 / 取景区 / 盒图 / 底部导航 / 操作条），设置里可重看。
+- 手机端界面采用 iOS/SwiftUI 风格（系统字体、分组列表、胶囊按钮、材质 Tab Bar、圆角 sheet 与 grabber）。
 - 1–16 行 × 1–16 列的盒型，盒图与实物标签一一对应；A1 起逐行放管，满盒自动提示换盒。
 - 空标签占格、重复编号拦截、撤销上一管、编号修订历史、编号位数/前缀/纯数字校验。
 - 每管先写入本机 IndexedDB 再异步同步，断网可继续，恢复后幂等补传；同步失败与冲突有明确处理入口。
@@ -112,12 +114,10 @@ shared/         前后端共用领域逻辑（样本盒、扫描门控、语音�
 server/         Node HTTP 服务、SQLite、多团队平台、Apple Vision OCR 桥接
 tests/          node:test 测试
 scripts/        启动、QA、截图、端到端、备份、订阅管理
-docs/           运营手册、平台运营 API 契约
+docs/           运营手册、平台 API、仓库精度/弹层/图片标签、iOS 适配与 UI 审计
 deploy/         Docker Compose + Caddy 部署说明
-DESIGN.md       界面与文案规范（云平台浅色 / 录入 App 深色 / 弹层与动效）
-.dsh/skills/    项目 UI skill 与 UI Skills 基线（ui-baseline / ui-accessibility / ui-motion，源自 ui-skills.com）
-docs/           运营手册、平台 API、仓库精度/弹层/图片标签规范、UI 审计报告
-.dsh/skills/    项目内产品 UI skill，供后续开发保持同一套规范
+DESIGN.md       界面与文案规范（云平台浅色 / 录入 App 深色 / 弹层与动效 / iOS 适配）
+.dsh/skills/    项目 UI skill、UI Skills 基线与 SwiftUI 模式（ui-skills.com、dimillian/skills）
 ```
 
 ## 部署

@@ -38,6 +38,7 @@ import {
 import Scanner, { signalSuccess } from "./Scanner";
 import BoxLibrary from "./BoxLibrary";
 import BoxGrid from "./BoxGrid";
+import Tour from "./Tour";
 import VoiceRecorder from "./VoiceRecorder";
 import { addTiming, useTimings, percentile, timingsCSV } from "./performance";
 import {
@@ -209,6 +210,31 @@ export default function App({ embedded = false, onWarehouse }) {
   const lock = useRef(false),
     toastTimer = useRef(),
     manualInput = useRef();
+  // ---- 导航教程：首次进入录入页自动展示，设置页 / 空状态可重看（docs §0） ----
+  const [tourOpen, setTourOpen] = useState(false);
+  const tourAutoShown = useRef(false);
+  const tourKey = `cryokeep-tour-v1:${workspaceContext()?.user?.id || "local"}:${prefs.deviceId || "device"}`;
+  const tourSeen = () => {
+    try {
+      return !!localStorage.getItem(tourKey);
+    } catch {
+      return true;
+    }
+  };
+  const markTourSeen = () => {
+    try {
+      localStorage.setItem(
+        tourKey,
+        JSON.stringify({ seen: true, at: new Date().toISOString() }),
+      );
+    } catch {}
+  };
+  // 触感克制：只用于底部导航切换，设置里可关闭（docs §2.1 / haptics）。
+  const haptic = (ms = 8) => {
+    try {
+      if (prefs.haptics !== false) navigator.vibrate?.(ms);
+    } catch {}
+  };
   const notify = (text, type = "success") => {
     clearTimeout(toastTimer.current);
     setToast({ text, type });
@@ -217,6 +243,25 @@ export default function App({ embedded = false, onWarehouse }) {
   useEffect(() => {
     initialize();
   }, []);
+  // 本机存储准备好后，第一次进入录入页自动打开教程；完成后写 localStorage 不再出现。
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 940px)").matches;
+    if (
+      !view.ready ||
+      !mobile ||
+      tourAutoShown.current ||
+      tab !== "scan" ||
+      !prefs.deviceId
+    )
+      return;
+    tourAutoShown.current = true;
+    if (tourSeen()) return;
+    setTourOpen(true);
+  }, [view.ready, tab, prefs.deviceId]);
+  const closeTour = () => {
+    markTourSeen();
+    setTourOpen(false);
+  };
   // 独立 PWA / legacy 全屏时给根元素深色底；嵌入云平台时不加，避免污染浅色云平台。
   useEffect(() => {
     if (embedded) return;
@@ -475,6 +520,15 @@ export default function App({ embedded = false, onWarehouse }) {
       <span className="box-bar-slot">
         {next === null ? "已录满" : `下一格 ${slotLabel(next, active.cols)}`}
       </span>
+      <button
+        className={`box-bar-sync ${online ? "" : "warning"}`}
+        onClick={openSync}
+        aria-label={`同步状态：${syncLabel}`}
+        title={syncLabel}
+      >
+        {syncIcon}
+        <span>{syncLabel}</span>
+      </button>
     </div>
   ) : null;
   const pageTitles = { boxes: "样本盒", stats: "统计", settings: "设置" };
@@ -629,6 +683,18 @@ export default function App({ embedded = false, onWarehouse }) {
               返回录入
             </button>
           )}
+          {embedded && (tab === "stats" || tab === "settings") && (
+            <div className="ios-large-title">
+              <h1>{pageTitles[tab]}</h1>
+              {tab === "stats" ? (
+                <p>
+                  共 {state.samples.length} 管，待补录空标签 {blanks} 管
+                </p>
+              ) : (
+                <p>操作人、编号规则与同步设置</p>
+              )}
+            </div>
+          )}
           {tab === "scan" && (
             <div className={`scan-page ${active ? "" : "is-empty"}`}>
               {embedded && active && (
@@ -651,6 +717,12 @@ export default function App({ embedded = false, onWarehouse }) {
                       onClick={() => setTab("boxes")}
                     >
                       选择已有盒
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() => setTourOpen(true)}
+                    >
+                      查看使用教程
                     </button>
                   </div>
                 </section>
@@ -1156,6 +1228,7 @@ export default function App({ embedded = false, onWarehouse }) {
               view={view}
               notify={notify}
               onHelp={() => setModal({ type: "help" })}
+              onTour={() => setTourOpen(true)}
               onLocation={() =>
                 active
                   ? setModal({ type: "location", box: active })
@@ -1176,19 +1249,34 @@ export default function App({ embedded = false, onWarehouse }) {
             key={id}
             className={tab === id ? "active" : ""}
             aria-current={tab === id ? "page" : undefined}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setTab(id);
+              if (tab !== id) haptic(8);
+            }}
           >
             <Icon size={22} />
             <span>{label}</span>
           </button>
         ))}
         {onWarehouse && (
-          <button onClick={() => onWarehouse()}>
+          <button
+            onClick={() => {
+              haptic(8);
+              onWarehouse();
+            }}
+          >
             <Cuboid size={22} />
             <span>仓库</span>
           </button>
         )}
       </nav>
+      {tourOpen && (
+        <Tour
+          hasWarehouse={!!onWarehouse}
+          onFinish={closeTour}
+          onSkip={closeTour}
+        />
+      )}
       {toast && (
         <div className={`toast ${toast.type}`} role="status">
           {toast.type === "error" ? (
@@ -2180,7 +2268,16 @@ function SampleDetail({ sample, box, owned, onClose, notify }) {
     </Modal>
   );
 }
-function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
+function Settings({
+  prefs,
+  view,
+  notify,
+  onHelp,
+  onTour,
+  active,
+  owned,
+  onLocation,
+}) {
   const timings = useTimings();
   const pendingImages = view.outbox.filter(
     (op) => op?.data?.image?.localId,
@@ -2194,188 +2291,209 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
           <h2>操作人</h2>
           <Users size={18} />
         </div>
-        <form
-          className="settings-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await setPrefs({ operator: name.trim() });
-            notify("操作人已保存");
-          }}
-        >
-          <label className="field">
-            姓名或工号
-            <input
-              required
-              maxLength={40}
-              value={name}
-              disabled={!!workspaceContext()}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="录入记录会保留此姓名"
-            />
-          </label>
-          <p className="footnote">录入记录与同步记录都会保留此姓名。</p>
-          {!workspaceContext() && (
-            <button className="primary">保存操作人</button>
-          )}
-        </form>
+        <div className="ios-group">
+          <form
+            className="settings-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await setPrefs({ operator: name.trim() });
+              notify("操作人已保存");
+            }}
+          >
+            <label className="field">
+              姓名或工号
+              <input
+                required
+                maxLength={40}
+                value={name}
+                disabled={!!workspaceContext()}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="录入记录会保留此姓名"
+              />
+            </label>
+            <p className="footnote">录入记录与同步记录都会保留此姓名。</p>
+            {!workspaceContext() && (
+              <button className="primary">保存操作人</button>
+            )}
+          </form>
+        </div>
       </section>
       <section className="panel settings-panel">
         <div className="panel-heading">
           <h2>编号规则</h2>
           <Tag size={18} />
         </div>
-        <CodeRules prefs={prefs} notify={notify} />
+        <div className="ios-group">
+          <CodeRules prefs={prefs} notify={notify} />
+        </div>
       </section>
       <section className="panel settings-panel">
         <div className="panel-heading">
           <h2>语音与提示</h2>
           <Mic size={18} />
         </div>
-        <Toggle
-          title="条码自动入格"
-          description="识别到有效条码后立即保存；手写编号仍需核对。"
-          checked={prefs.auto}
-          onChange={(v) => setPrefs({ auto: v })}
-        />
-        <Toggle
-          title="成功提示音"
-          description="保存后播放短提示音；语音录入改用画面提示。"
-          checked={prefs.sound}
-          onChange={(v) => setPrefs({ sound: v })}
-        />
-        <button className="setting-link" onClick={onHelp}>
-          <CircleHelp size={18} />
-          录入操作指南
-          <ChevronRight size={16} />
-        </button>
+        <div className="ios-group">
+          <Toggle
+            title="条码自动入格"
+            description="识别到有效条码后立即保存；手写编号仍需核对。"
+            checked={prefs.auto}
+            onChange={(v) => setPrefs({ auto: v })}
+          />
+          <Toggle
+            title="成功提示音"
+            description="保存后播放短提示音；语音录入改用画面提示。"
+            checked={prefs.sound}
+            onChange={(v) => setPrefs({ sound: v })}
+          />
+          <Toggle
+            title="触感反馈"
+            description="切换底部导航时轻触反馈；不支持振动的设备无效果。"
+            checked={prefs.haptics !== false}
+            onChange={(v) => setPrefs({ haptics: v })}
+          />
+          <button className="setting-link" onClick={onTour}>
+            <CircleHelp size={18} />
+            重新查看导航教程
+            <ChevronRight size={16} />
+          </button>
+          <button className="setting-link" onClick={onHelp}>
+            <CircleHelp size={18} />
+            录入操作指南
+            <ChevronRight size={16} />
+          </button>
+        </div>
       </section>
       <section className="panel settings-panel">
         <div className="panel-heading">
           <h2>数据与同步</h2>
           <Wifi size={18} />
         </div>
-        <div className="connection-details">
-          <span>共享服务</span>
-          <b>
-            {view.status === "online"
-              ? "已连接"
-              : view.status === "auth"
-                ? "需要登录或检查团队权限"
-                : view.status === "conflict"
-                  ? "需要核对冲突"
-                  : "待连接"}
-          </b>
-          <span>本机待同步</span>
-          <b>{view.outbox.length} 条</b>
-          <span>待上传图片</span>
-          <b>{pendingImages ? `${pendingImages} 张` : "无"}</b>
-          <span>文字识别</span>
-          <b>{view.ocr ? "已启用" : "未连接"}</b>
-          <span>设备编号</span>
-          <b>{prefs.deviceId.slice(0, 8)}</b>
-        </div>
-        {!workspaceContext() && (
-          <form
-            className="settings-form"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await setPrefs({ token });
-              await sync();
-              notify("连接设置已保存，请查看同步状态");
-            }}
-          >
-            <label className="field">
-              团队连接密钥
-              <input
-                type="password"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                autoComplete="off"
-                placeholder="本机预览无需填写"
-              />
-            </label>
-            <button className="primary">
-              <RefreshCw size={16} />
-              保存并连接
+        <div className="ios-group">
+          <div className="connection-details">
+            <span>共享服务</span>
+            <b>
+              {view.status === "online"
+                ? "已连接"
+                : view.status === "auth"
+                  ? "需要登录或检查团队权限"
+                  : view.status === "conflict"
+                    ? "需要核对冲突"
+                    : "待连接"}
+            </b>
+            <span>本机待同步</span>
+            <b>{view.outbox.length} 条</b>
+            <span>待上传图片</span>
+            <b>{pendingImages ? `${pendingImages} 张` : "无"}</b>
+            <span>文字识别</span>
+            <b>{view.ocr ? "已启用" : "未连接"}</b>
+            <span>设备编号</span>
+            <b>{prefs.deviceId.slice(0, 8)}</b>
+          </div>
+          {!workspaceContext() && (
+            <form
+              className="settings-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await setPrefs({ token });
+                await sync();
+                notify("连接设置已保存，请查看同步状态");
+              }}
+            >
+              <label className="field">
+                团队连接密钥
+                <input
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  autoComplete="off"
+                  placeholder="本机预览无需填写"
+                />
+              </label>
+              <button className="secondary">
+                <RefreshCw size={16} />
+                保存并连接
+              </button>
+            </form>
+          )}
+          <div className="settings-actions">
+            <button
+              className="secondary"
+              onClick={() => {
+                download(
+                  `CryoKeep-完整备份-${Date.now()}.json`,
+                  backup(),
+                  "application/json",
+                );
+                notify("完整备份已导出，含待同步操作与修订记录");
+              }}
+            >
+              <Download size={16} />
+              导出完整备份
             </button>
-          </form>
-        )}
-        <div className="settings-actions">
-          <button
-            className="secondary"
-            onClick={() => {
-              download(
-                `CryoKeep-完整备份-${Date.now()}.json`,
-                backup(),
-                "application/json",
-              );
-              notify("完整备份已导出，含待同步操作与修订记录");
-            }}
-          >
-            <Download size={16} />
-            导出完整备份
-          </button>
-          <button
-            className="secondary"
-            disabled={!active || !owned}
-            onClick={onLocation}
-          >
-            <MapPin size={16} />
-            {active ? "登记本盒冰箱位置" : "未选择样本盒"}
-          </button>
+            <button
+              className="secondary"
+              disabled={!active || !owned}
+              onClick={onLocation}
+            >
+              <MapPin size={16} />
+              {active ? "登记本盒冰箱位置" : "未选择样本盒"}
+            </button>
+          </div>
+          <p className="footnote">
+            本机数据保存在当前浏览器中。离场前确认待同步为 0 条，并导出备份。
+          </p>
         </div>
-        <p className="footnote">
-          本机数据保存在当前浏览器中。离场前确认待同步为 0 条，并导出备份。
-        </p>
       </section>
       <section className="panel settings-panel">
         <div className="panel-heading">
           <h2>关于</h2>
           <CircleHelp size={18} />
         </div>
-        <div className="settings-row">
-          <div>
-            <strong>本次速度记录</strong>
-            <p>仅记录本次打开后的最近 200 管，不包含样本编号。</p>
+        <div className="ios-group">
+          <div className="settings-row">
+            <div>
+              <strong>本次速度记录</strong>
+              <p>仅记录本次打开后的最近 200 管，不包含样本编号。</p>
+            </div>
+            <b>{timings.length} 次</b>
           </div>
-          <b>{timings.length} 次</b>
-        </div>
-        <div className="connection-details">
-          <span>解码 P50 / P95</span>
-          <b>
-            {percentile(timings, "decodeMs", 0.5) ?? "—"} /{" "}
-            {percentile(timings, "decodeMs", 0.95) ?? "—"} ms
-          </b>
-          <span>本机保存 P50 / P95</span>
-          <b>
-            {percentile(timings, "saveMs", 0.5) ?? "—"} /{" "}
-            {percentile(timings, "saveMs", 0.95) ?? "—"} ms
-          </b>
-        </div>
-        <button
-          className="secondary full-width"
-          disabled={!timings.length}
-          onClick={() =>
-            download(
-              "CryoKeep-速度记录.csv",
-              timingsCSV(timings),
-              "text/csv;charset=utf-8",
-            )
-          }
-        >
-          <Download size={16} />
-          导出速度记录
-        </button>
-        <div className="settings-row">
-          <div>
-            <strong>手机安装</strong>
-            <p>在手机浏览器打开团队 HTTPS 地址，通过菜单“添加到主屏幕”。</p>
+          <div className="connection-details">
+            <span>解码 P50 / P95</span>
+            <b>
+              {percentile(timings, "decodeMs", 0.5) ?? "—"} /{" "}
+              {percentile(timings, "decodeMs", 0.95) ?? "—"} ms
+            </b>
+            <span>本机保存 P50 / P95</span>
+            <b>
+              {percentile(timings, "saveMs", 0.5) ?? "—"} /{" "}
+              {percentile(timings, "saveMs", 0.95) ?? "—"} ms
+            </b>
           </div>
+          <button
+            className="secondary full-width"
+            disabled={!timings.length}
+            onClick={() =>
+              download(
+                "CryoKeep-速度记录.csv",
+                timingsCSV(timings),
+                "text/csv;charset=utf-8",
+              )
+            }
+          >
+            <Download size={16} />
+            导出速度记录
+          </button>
+          <div className="settings-row">
+            <div>
+              <strong>手机安装</strong>
+              <p>在手机浏览器打开团队 HTTPS 地址，通过菜单“添加到主屏幕”。</p>
+            </div>
+          </div>
+          <p className="footnote">
+            实时摄像头需要 HTTPS 地址，localhost
+            只能在本机预览；文字识别需要连接团队服务。手机安装与速度记录仅用于本地核对。
+          </p>
         </div>
-        <p className="footnote">
-          实时摄像头需要 HTTPS 地址，localhost
-          只能在本机预览；文字识别需要连接团队服务。手机安装与速度记录仅用于本地核对。
-        </p>
       </section>
     </div>
   );

@@ -1984,3 +1984,909 @@
     min-height: 32px;
   }
 }
+
+/* ============================================================
+   手机端 iOS / SwiftUI 浅色适配（≤760px）
+   项目栏分组行 / 摘要分组卡 / 容器列表行 / 3D 工具条 / 编辑 sheet。
+   桌面（≥761px）不进入本区块。
+   ============================================================ */
+
+/* iOS 专用元素在桌面隐藏 */
+.warehouse .w-sheet-grabber,
+.warehouse .w-container-chevron {
+  display: none;
+}
+
+@keyframes w-ios-sheet-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 760px) {
+  .warehouse {
+    color: var(--ios-label);
+    font-family:
+      -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+
+  .warehouse h2 {
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .warehouse .w-help,
+  .warehouse .w-muted {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-small {
+    font-size: 13px;
+  }
+  .warehouse .w-error {
+    border: 0;
+    border-radius: 10px;
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-size: 13px;
+  }
+
+  /* ---------- 项目选择行 ---------- */
+  .warehouse .w-projectbar {
+    display: block;
+    margin-bottom: 16px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .warehouse .w-project-select {
+    gap: 10px;
+    width: 100%;
+    min-height: 52px;
+    padding: 0 14px;
+  }
+  .warehouse .w-project-select > svg {
+    width: 20px;
+    height: 20px;
+    color: var(--ios-label-2);
+  }
+  .warehouse .w-project-select select {
+    width: 100%;
+    max-width: none;
+    height: 52px;
+    min-height: 52px;
+    padding: 0 22px 0 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .warehouse .w-projectbar-actions {
+    width: 100%;
+    padding: 8px 12px;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    gap: 8px;
+  }
+  .warehouse .w-projectbar-actions .p-secondary {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  /* ---------- 项目摘要分组卡 ---------- */
+  .warehouse .w-summary {
+    display: block;
+    margin-bottom: 16px;
+    padding: 16px;
+    border-radius: 10px;
+    background: var(--ios-card);
+    gap: 0;
+  }
+  .warehouse .w-summary-main h2,
+  .warehouse .w-summary-title h2 {
+    color: var(--ios-label);
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .warehouse .w-summary-desc {
+    display: block;
+    margin-top: 4px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .warehouse .w-summary-meta {
+    display: block;
+    margin-top: 6px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .warehouse .w-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    width: 100%;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .warehouse .w-counts > div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .warehouse .w-counts span {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-counts strong {
+    color: var(--ios-label);
+    font-size: 22px;
+    font-weight: 600;
+  }
+  .warehouse .w-mode-chip {
+    height: 22px;
+    border: 0;
+    background: var(--ios-fill-2);
+    color: var(--ios-label-2);
+    font-size: 12px;
+  }
+
+  /* ---------- 区块标题 ---------- */
+  .warehouse .w-section-head {
+    margin-bottom: 10px;
+    gap: 8px;
+  }
+  .warehouse .w-section-head h2 {
+    color: var(--ios-label-2);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .warehouse .w-section-meta {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-view-head {
+    display: block;
+  }
+  .warehouse .w-view-head > div:first-child {
+    width: 100%;
+  }
+  .warehouse .w-view-head h2 {
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .warehouse .w-view-head .w-section-actions {
+    width: 100%;
+    margin: 8px 0 0;
+    gap: 8px;
+  }
+  .warehouse .w-view-head .w-section-actions .p-secondary,
+  .warehouse .w-view-head .w-section-actions .w-danger-text {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+  .warehouse .w-danger-text {
+    color: var(--ios-red);
+  }
+
+  /* ---------- 容器列表：iOS 分组列表行 ---------- */
+  .warehouse .w-containers {
+    margin-bottom: 16px;
+  }
+  .warehouse .w-container-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .portal .warehouse .w-container-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16px;
+    grid-template-areas:
+      "name chevron"
+      "meta chevron"
+      "progress progress";
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 2px;
+    width: 100%;
+    min-height: 76px;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .portal .warehouse .w-container-card:hover:not(:disabled),
+  .portal .warehouse .w-container-card.selected {
+    border: 0;
+    background: var(--ios-fill-2);
+  }
+  .portal .warehouse .w-container-card:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 16px;
+    height: 0.5px;
+    background: var(--ios-sep);
+  }
+  .w-container-name {
+    grid-area: name;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .portal .warehouse .w-container-card.selected .w-container-name {
+    color: var(--ios-blue);
+  }
+  .w-container-meta {
+    grid-area: meta;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-container-chevron {
+    display: block;
+    grid-area: chevron;
+    justify-self: end;
+    width: 16px;
+    height: 16px;
+    color: var(--ios-label-3);
+  }
+  .portal .warehouse .w-container-card .w-progress {
+    grid-area: progress;
+    height: 2px;
+    margin-top: 8px;
+    border-radius: 1px;
+    background: var(--ios-fill-2);
+  }
+  .portal .warehouse .w-container-card .w-progress > i {
+    background: var(--ios-blue);
+  }
+  .portal .warehouse .w-container-card.selected .w-progress {
+    background: var(--ios-fill-2);
+  }
+
+  /* ---------- 三维视图：iOS 材质工具条 ---------- */
+  .warehouse .w-view {
+    margin-bottom: 16px;
+  }
+  .warehouse .w-3d {
+    overflow: hidden;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .warehouse .w-3d-tools {
+    gap: 8px;
+    padding: 8px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+    background: var(--ios-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+  .warehouse .w-3d-tools-left {
+    width: 100%;
+    gap: 8px;
+  }
+  .warehouse .w-3d-layer {
+    width: 100%;
+    gap: 8px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-3d-layer select {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 10px;
+    background-color: var(--ios-fill-2);
+    font-size: 15px;
+  }
+  .warehouse .w-3d-buttons {
+    width: 100%;
+    gap: 4px;
+  }
+  .warehouse .w-3d-buttons button {
+    flex: 1 0 22%;
+    justify-content: center;
+    min-width: 0;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .warehouse .w-3d-buttons button:hover:not(:disabled) {
+    background: var(--ios-fill);
+    color: var(--ios-blue);
+  }
+  .warehouse .w-3d-buttons button.on {
+    border: 0;
+    background: rgba(0, 122, 255, 0.16);
+    color: var(--ios-blue);
+  }
+  .warehouse .w-3d-buttons button svg {
+    width: 17px;
+    height: 17px;
+  }
+  .warehouse .w-3d-footer {
+    gap: 8px;
+    padding: 8px 10px;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    background: var(--ios-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-3d-selection {
+    flex-basis: 100%;
+    font-size: 13px;
+  }
+  .warehouse .w-3d-opacity input[type="range"] {
+    accent-color: var(--ios-blue);
+  }
+  .warehouse .w-focus {
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+    color: var(--ios-label);
+    font-size: 13px;
+  }
+
+  /* ---------- 容器内样本盒：分组列表行 ---------- */
+  .warehouse .w-boxes {
+    margin-bottom: 16px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .warehouse .w-boxes-details > summary {
+    min-height: 52px;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .warehouse .w-boxes-details > summary .w-small {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1px 8px;
+    padding: 11px 0;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .warehouse .w-boxes .p-table-wrap tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody tr:hover td {
+    background: transparent;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    white-space: normal;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td::before {
+    color: var(--ios-label-3);
+    font-size: 12px;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td:first-child {
+    flex-basis: 100%;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td:first-child::before {
+    content: none;
+  }
+  .warehouse .w-boxes .p-table-wrap tbody td:last-child {
+    margin-left: auto;
+  }
+  .portal .warehouse .w-boxes td button {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    color: var(--ios-blue);
+    font-size: 15px;
+  }
+  .portal .warehouse .w-boxes td button:hover:not(:disabled) {
+    background: var(--ios-fill-2);
+  }
+
+  /* ---------- 底部操作条（iOS 工具条） ---------- */
+  .warehouse .w-mobilebar {
+    gap: 8px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    background: var(--ios-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+  .portal .warehouse .w-mobilebar-btn {
+    gap: 2px;
+    min-height: 48px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .portal .warehouse .w-mobilebar-btn:hover:not(:disabled) {
+    background: var(--ios-fill);
+    color: var(--ios-blue);
+  }
+  .portal .warehouse .w-mobilebar-btn.primary {
+    border: 0;
+    background: var(--ios-blue);
+    color: #fff;
+    font-weight: 500;
+  }
+  .portal .warehouse .w-mobilebar-btn.primary:hover:not(:disabled) {
+    background: #0071eb;
+    color: #fff;
+  }
+
+  /* ---------- 空状态 ---------- */
+  .warehouse .w-empty {
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .warehouse .w-empty > svg {
+    color: var(--ios-label-3);
+  }
+  .warehouse .w-empty > p {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-empty-actions {
+    gap: 10px;
+  }
+
+  /* ---------- 编辑 sheet（项目/容器/归集/安放） ---------- */
+  .warehouse .w-sheet {
+    border: 0;
+    border-radius: 10px 10px 0 0;
+    background: var(--ios-card);
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.16);
+    animation: w-ios-sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .warehouse .w-sheet-dialog {
+    border-radius: 10px;
+  }
+  .warehouse .w-sheet-grabber {
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 5px;
+    margin: 8px auto 0;
+    border-radius: 999px;
+    background: var(--ios-label-3);
+  }
+  .warehouse .w-sheet-head {
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px 12px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .warehouse .w-sheet-titles h2 {
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .warehouse .w-sheet-titles p {
+    margin-top: 2px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .warehouse .w-icon-btn {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 999px;
+    color: var(--ios-label-2);
+  }
+  .warehouse .w-icon-btn:hover:not(:disabled) {
+    border: 0;
+    background: var(--ios-fill-2);
+    color: var(--ios-label);
+  }
+  .warehouse .w-sheet-body {
+    padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  .warehouse .w-sheet-foot {
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    background: var(--ios-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+  .warehouse .w-sheet-actions {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .warehouse .w-sheet-actions .p-primary {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 50px;
+    padding: 0 18px;
+    white-space: nowrap;
+    justify-content: center;
+  }
+  .warehouse .w-sheet-actions .p-secondary {
+    flex: 0 0 auto;
+    min-width: 88px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .warehouse .w-sheet-total {
+    flex-basis: 100%;
+    margin: 0 0 2px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    text-align: center;
+  }
+  .warehouse .w-field-label {
+    color: var(--ios-label-2);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .warehouse .w-sheet-form .w-field-group {
+    margin-bottom: 16px;
+  }
+
+  /* 项目 sheet：库位精度选项行 */
+  .warehouse .w-mode-options {
+    gap: 0;
+    margin-bottom: 16px;
+  }
+  .warehouse .w-mode-option {
+    align-items: center;
+    gap: 12px;
+    padding: 12px 4px;
+    border: 0;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    border-radius: 0;
+    background: transparent;
+  }
+  .warehouse .w-mode-option:first-child {
+    border-top: 0;
+  }
+  .warehouse .w-mode-option.selected {
+    border: 0;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    border-radius: 0;
+    background: var(--ios-fill-2);
+  }
+  .warehouse .w-mode-option.disabled {
+    background: transparent;
+  }
+  .warehouse .w-mode-option input[type="radio"] {
+    width: 20px;
+    height: 20px;
+    min-height: 20px;
+    accent-color: var(--ios-blue);
+  }
+  .w-mode-body strong {
+    color: var(--ios-label);
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .w-mode-body small {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-mode-note {
+    border: 0;
+    border-radius: 10px;
+    background: var(--warning-soft);
+    font-size: 13px;
+  }
+  .warehouse .w-checklist > label {
+    gap: 10px;
+    padding: 10px 4px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .warehouse .w-checklist > label:last-child {
+    border-bottom: 0;
+  }
+  .warehouse .w-checklist strong {
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .warehouse .w-checklist small {
+    font-size: 13px;
+  }
+  .warehouse .w-checklist input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--ios-blue);
+  }
+
+  /* 容器设计器：层分组行 */
+  .warehouse .w-designer-grid {
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .warehouse .w-designer-grid .p-field {
+    flex: 1 1 100%;
+  }
+  .warehouse .w-layer-count input {
+    width: 96px;
+  }
+  .warehouse .w-layer-controls .p-secondary {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+  .warehouse .w-shelf-row {
+    margin-bottom: 0;
+    padding: 12px 0;
+    border: 0;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    border-radius: 0;
+    background: transparent;
+  }
+  .warehouse .w-shelf-row:first-of-type {
+    border-top: 0;
+  }
+  .warehouse .w-shelf-title b {
+    width: 32px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-shelf-capacity {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-shelf-actions .p-secondary {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+  .warehouse .w-dimensions {
+    gap: 8px;
+  }
+  .warehouse .w-dim {
+    gap: 4px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-dim-total {
+    font-size: 13px;
+    color: var(--ios-label-2);
+  }
+  .warehouse .w-design-preview .w-canvas {
+    border-radius: 10px;
+  }
+
+  /* 归集 sheet：搜索 + 复选行 */
+  .warehouse .w-search {
+    height: 40px;
+    margin-bottom: 12px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+    color: var(--ios-label-3);
+    box-shadow: none;
+  }
+  .warehouse .w-search:focus-within {
+    box-shadow: 0 0 0 2px var(--ios-blue);
+  }
+  .warehouse .w-search input {
+    height: 40px;
+    min-height: 40px;
+    background: transparent;
+    font-size: 17px;
+    box-shadow: none;
+  }
+  .warehouse .w-search input:focus {
+    box-shadow: none;
+  }
+  .warehouse .w-assign-toolbar {
+    font-size: 13px;
+  }
+  .warehouse .w-inline {
+    gap: 8px;
+  }
+  .warehouse .w-inline button {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 15px;
+  }
+
+  /* 顺序安放 sheet：队列 / 起点 / 预览 */
+  .warehouse .w-queue button {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .warehouse .w-queue li {
+    min-height: 52px;
+  }
+  .warehouse .w-line-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .portal .warehouse .w-line-btn {
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+  }
+  .portal .warehouse .w-line-btn:hover:not(:disabled) {
+    border: 0;
+    background: var(--ios-fill);
+  }
+  .portal .warehouse .w-line-btn.selected {
+    border: 0;
+    background: rgba(0, 122, 255, 0.16);
+  }
+  .portal .warehouse .w-line-reset {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+    font-size: 15px;
+  }
+  .portal .warehouse .w-line-reset.selected {
+    border: 0;
+    background: rgba(0, 122, 255, 0.16);
+    color: var(--ios-blue);
+  }
+  .portal .warehouse .w-shelf-stat {
+    min-height: 56px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+  }
+  .portal .warehouse .w-shelf-stat.selected {
+    border: 0;
+    background: rgba(0, 122, 255, 0.16);
+  }
+  .warehouse .w-shelf-stat-name {
+    color: var(--ios-label);
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .warehouse .w-shelf-stat-count {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-pack-total {
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .warehouse .w-plan li {
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+  }
+
+  /* 样本盒位置 sheet */
+  .warehouse .w-selected {
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+  }
+  .warehouse .w-unpack {
+    flex-wrap: wrap;
+  }
+  .warehouse .w-unpack input {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  /* 站内确认（iOS Alert 风格） */
+  .warehouse .w-confirm-backdrop {
+    padding: 24px;
+    background: rgba(0, 0, 0, 0.4);
+  }
+  .warehouse .w-confirm {
+    width: min(320px, calc(100vw - 48px));
+    padding: 20px 16px 0;
+    border: 0;
+    border-radius: 14px;
+    background: var(--ios-card);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24);
+    text-align: center;
+  }
+  .warehouse .w-confirm h2 {
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+  }
+  .warehouse .w-confirm p {
+    margin-top: 6px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: center;
+  }
+  .warehouse .w-confirm-actions {
+    flex-direction: column;
+    gap: 0;
+    margin: 16px -16px 0;
+    padding: 0;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .warehouse .w-confirm-actions button {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ios-blue);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .portal .warehouse .w-confirm-actions button + button {
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .warehouse .w-confirm-actions button.p-primary {
+    background: transparent;
+    color: var(--ios-blue);
+    font-weight: 600;
+  }
+  .portal .warehouse .w-confirm-actions .w-danger-btn {
+    background: transparent;
+    color: var(--ios-red);
+    font-weight: 600;
+  }
+  .portal .warehouse .w-confirm-actions button:hover:not(:disabled) {
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+  }
+  .portal .warehouse .w-confirm-actions .w-danger-btn:hover:not(:disabled) {
+    color: var(--ios-red);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warehouse .w-sheet {
+    animation: none;
+  }
+}

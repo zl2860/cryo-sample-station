@@ -20,6 +20,7 @@ import {
   Copy,
   Check,
   X,
+  ChevronRight,
   Image as ImageIcon,
 } from "lucide-react";
 import App from "./App";
@@ -876,6 +877,11 @@ function Workspace({ user, initialTeam }) {
             >
               <Icon size={18} />
               <span>{label}</span>
+              <ChevronRight
+                size={16}
+                className="p-nav-chevron"
+                aria-hidden="true"
+              />
             </button>
           ))}
         </nav>
@@ -1474,7 +1480,7 @@ function LabelImage({ url, alt }) {
 function SampleTable({ state, samples, onSelect, selectedId }) {
   return (
     <div className="p-table-wrap">
-      <table className="p-table-fluid">
+      <table className="p-table-fluid p-table-rows">
         <thead>
           <tr>
             <th>样本编号</th>
@@ -1493,6 +1499,18 @@ function SampleTable({ state, samples, onSelect, selectedId }) {
               <tr
                 key={s.id}
                 className={selectedId === s.id ? "p-row-selected" : undefined}
+                onClick={
+                  onSelect
+                    ? (e) => {
+                        if (window.matchMedia?.("(max-width: 760px)").matches) {
+                          // 行点击等价于点「查看」：先把焦点交给行内按钮，
+                          // 关闭 sheet 时焦点可回到触发元素。
+                          e.currentTarget.querySelector("button")?.focus();
+                          onSelect(s.id);
+                        }
+                      }
+                    : undefined
+                }
               >
                 <td>
                   <span className="p-sample-code">
@@ -1532,9 +1550,17 @@ function SampleTable({ state, samples, onSelect, selectedId }) {
                 </td>
                 <td className="p-col-sm">{s.operator}</td>
                 {onSelect && (
-                  <td>
-                    <button className="p-link" onClick={() => onSelect(s.id)}>
-                      查看
+                  <td className="p-row-action">
+                    <button
+                      className="p-link"
+                      onClick={() => onSelect(s.id)}
+                    >
+                      <span className="p-row-action-text">查看</span>
+                      <ChevronRight
+                        size={16}
+                        className="p-row-chevron"
+                        aria-hidden="true"
+                      />
                     </button>
                   </td>
                 )}
@@ -1714,6 +1740,7 @@ function Inventory({
             ref={drawerRef}
             tabIndex={-1}
           >
+            <span className="p-drawer-grabber" aria-hidden="true" />
             <header className="p-drawer-head">
               <div>
                 <h2 id="p-sample-detail-title">

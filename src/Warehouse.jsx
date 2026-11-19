@@ -198,6 +198,7 @@ function Sheet({
         aria-labelledby={titleId}
         className={`w-sheet w-sheet-${size}`}
       >
+        <span className="w-sheet-grabber" aria-hidden="true" />
         <header className="w-sheet-head">
           <div className="w-sheet-titles">
             <h2 id={titleId}>{title}</h2>
@@ -784,6 +785,11 @@ export default function Warehouse({
                           }}
                         />
                       </span>
+                      <ChevronRight
+                        size={16}
+                        className="w-container-chevron"
+                        aria-hidden="true"
+                      />
                     </button>
                   );
                 })}

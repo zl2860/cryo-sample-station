@@ -26,6 +26,9 @@ They share brand, typography, radii and semantic colors, but not the surface col
 - `ui-baseline` — spacing/hierarchy/typography/motion constraints (UI Skills baseline-ui, adapted).
 - `ui-accessibility` — names, keyboard, focus, dialogs, form errors.
 - `ui-motion` — animation and interaction performance.
+- `swiftui-ui-patterns` — iOS/SwiftUI patterns for the mobile surfaces (TabView-style tabs,
+  grouped lists, sheets, materials, controls); see `docs/IOS-SWIFTUI-ADAPTATION.md`.
+- 手机 App 必须有导航教程；新增手机页面时按 iOS 分组列表与胶囊按钮规范实现。
 
 For mobile warehouse work: dialogs/bottom sheets instead of long inline panels, sticky footers,
 one primary action per step, `env(safe-area-inset-bottom)`, and keep total page scroll short.

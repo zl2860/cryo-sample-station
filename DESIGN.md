@@ -72,6 +72,16 @@
 - 状态色必须配文字，不能只靠颜色。
 - 动效只允许 120–180ms 的颜色/透明度过渡；删除位移、缩放、旋转装饰动画。
 
+### 2.2.1 手机端 iOS/SwiftUI 适配（2026-11）
+
+手机 App 与手机云平台参考 SwiftUI/iOS 最新视觉语言，细则见 [docs/IOS-SWIFTUI-ADAPTATION.md](docs/IOS-SWIFTUI-ADAPTATION.md)，要点：
+
+- 深色 App：`#000` 底、`#1C1C1E` 分组卡、`#38383A` 分隔、label 三级、系统蓝 `#0A84FF`、绿 `#30D158`、橙 `#FF9F0A`、红 `#FF453A`；浅色手机云平台：`#F2F2F7` 底、白卡、`#007AFF`。
+- 字体 `-apple-system / SF Pro / PingFang SC`，iOS 字号层级；列表/设置用分组 inset 卡 + 内缩分隔线，主按钮胶囊高 50，分段控件、iOS 开关、sheet 圆角 10 + grabber。
+- 允许在**固定的顶部/底部栏与 sheet 背景**使用静态半透明材质（`backdrop-filter: blur(20px) saturate(180%)`）；禁止动画模糊、渐变、发光。
+- 动画：sheet 320ms、按钮 ≤200ms，仅 transform/opacity，尊重 `prefers-reduced-motion`。
+- 手机 App 首次进入必须有「导航教程」（见 §5.4）。
+
 ## 3. 文案规范
 
 - 界面只用中文。品牌名「冻存助手」可保留，`CryoKeep` 只出现在 logo 旁或文件导出名中。
@@ -164,7 +174,11 @@
 7. 盒图：默认可折叠（`展开盒图`），展开后完整显示格位并在当前格高亮。
 8. 底部导航：录入、样本盒、统计、设置；在团队云平台内嵌模式下追加第 5 项「仓库」（仅传入 `onWarehouse` 时显示，独立 PWA 不显示），用于录完盒后直接去冰箱安放。当前项用 `--a-primary` 图标 + 文字，不做胶囊底；5 项在 390px 宽度下不换行、不横向溢出。
 
-### 5.3 其他页
+### 5.3 导航教程（手机 App）
+
+首次进入录入页自动展示 5 步教程：顶部信息 / 取景区与上传标签图片 / 盒图 / 底部 5 项导航（含仓库）/ 底部操作条。每步含迷你示意、标题、一句说明、圆点与「下一步」；可「跳过」；完成后 `localStorage["cryokeep-tour-v1:<userId>:<deviceId>"]` 记忆。设置页提供「使用教程」重看，空状态提供「查看使用教程」。`role="dialog"`、焦点管理、390×844 不溢出；Escape 不关闭以防误触。
+
+### 5.4 其他页
 
 - 样本盒：列表卡片（盒名、进度 n/m、状态标签），搜索框，空状态；删除说明性长句。
 - 统计：只保留三个区块（今日/累计录入、录入方式占比、按操作人），数字 + 进度条，无营销文案。
@@ -181,6 +195,8 @@
 ## 6.1 参考规范
 
 弹层、动效、可访问性与排版基线同时参考 UI Skills（[ui-skills.com](https://www.ui-skills.com/)，[ibelick/ui-skills](https://github.com/ibelick/ui-skills)，MIT）的 baseline-ui / fixing-accessibility / fixing-motion-performance，已适配落在项目 skills：`ui-baseline`、`ui-accessibility`、`ui-motion`。
+
+手机端视觉与交互同时参考 SwiftUI 模式（[dimillian/skills](https://github.com/dimillian/skills) 的 `swiftui-ui-patterns`，已安装到 `.dsh/skills/swiftui-ui-patterns/`）：TabView 架构、分组 List、sheet 归组、控件语义、材质栏与克制的 haptics。
 
 ## 7. 验收清单
 

@@ -1,0 +1,468 @@
+/* ==========================================================================
+   导航教程（手机 App 首次进入录入页自动展示）
+   规范：docs/IOS-SWIFTUI-ADAPTATION.md §0 / §2.5；iOS 深色底部 sheet。
+   ========================================================================== */
+
+.tour-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 0;
+}
+.tour-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 460px;
+  max-height: min(92dvh, 760px);
+  border: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--ios-card, #1c1c1e);
+  color: var(--ios-label, #fff);
+  outline: none;
+  animation: tour-in 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tour-sheet::before {
+  content: "";
+  flex: 0 0 auto;
+  align-self: center;
+  width: 36px;
+  height: 5px;
+  margin: 6px 0 2px;
+  border-radius: 999px;
+  background: var(--ios-label-3, rgba(235, 235, 245, 0.3));
+}
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (min-width: 700px) {
+  .tour-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+  .tour-sheet {
+    border-radius: 10px;
+    padding-bottom: 0;
+  }
+}
+.tour-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px 2px;
+  flex-shrink: 0;
+}
+.tour-head h2 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--ios-label, #fff);
+}
+.tour-count {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tour-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 20px 4px;
+}
+.tour-body h3 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 25px;
+  color: var(--ios-label, #fff);
+  margin: 0;
+}
+.tour-body p {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 21px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+  text-wrap: pretty;
+}
+.tour-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 20px 10px;
+  flex-shrink: 0;
+}
+.tour-dots button {
+  width: 8px;
+  height: 8px;
+  min-height: 8px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--ios-label-3, rgba(235, 235, 245, 0.3));
+}
+.tour-dots button::after {
+  /* 扩大圆点的触控命中区，视觉仍是 8px */
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+.tour-dots button {
+  position: relative;
+}
+.tour-dots button:hover {
+  background: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+}
+.tour-dots button.is-active {
+  width: 20px;
+  background: var(--ios-blue, #0a84ff);
+}
+.tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 8px 16px 12px;
+  border-top: 0.5px solid var(--ios-sep, #38383a);
+}
+.tour-skip {
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 17px;
+  color: var(--ios-blue, #0a84ff);
+}
+.tour-skip:hover {
+  color: #409cff;
+}
+.tour-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 50px;
+  min-width: 132px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--ios-blue, #0a84ff);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+}
+.tour-next:hover {
+  background: #409cff;
+}
+.tour-sheet :focus-visible {
+  outline: 2px solid var(--ios-blue, #0a84ff);
+  outline-offset: 2px;
+}
+
+/* ---------------------------- 示意图（CSS 迷你示意） ---------------------- */
+
+.tour-art {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  min-height: 148px;
+  margin-bottom: 14px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--ios-fill-2, rgba(120, 120, 128, 0.24));
+}
+.ta-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+  text-align: center;
+}
+/* 1. 顶部信息 */
+.ta-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ios-card-2, #2c2c2e);
+}
+.ta-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(120, 120, 128, 0.32);
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+  flex-shrink: 0;
+}
+.ta-nav-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ios-label, #fff);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ta-nav-progress {
+  font-size: 12px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+  white-space: nowrap;
+}
+.ta-nav-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ios-green, #30d158);
+  white-space: nowrap;
+}
+.ta-nav-sync i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* 2. 取景区 */
+.ta-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(120, 120, 128, 0.24);
+}
+.ta-seg span {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 24px;
+  border-radius: 7px;
+  font-size: 11px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+}
+.ta-seg span.on {
+  background: var(--ios-card-2, #2c2c2e);
+  color: var(--ios-label, #fff);
+  font-weight: 600;
+}
+.ta-camera {
+  position: relative;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #000;
+  overflow: hidden;
+}
+.ta-camera-label {
+  font-size: 11px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+}
+.ta-frame {
+  position: absolute;
+  inset: 10px 22%;
+}
+.ta-frame i {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(235, 235, 245, 0.55);
+}
+.ta-frame i:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-top-left-radius: 3px;
+}
+.ta-frame i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-left: 0;
+  border-bottom: 0;
+  border-top-right-radius: 3px;
+}
+.ta-frame i:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-right: 0;
+  border-top: 0;
+  border-bottom-left-radius: 3px;
+}
+.ta-frame i:nth-child(4) {
+  bottom: 0;
+  right: 0;
+  border-left: 0;
+  border-top: 0;
+  border-bottom-right-radius: 3px;
+}
+.ta-camera-tools {
+  display: flex;
+  gap: 6px;
+}
+.ta-camera-tools > span {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+.ta-btn-primary {
+  background: var(--ios-blue, #0a84ff);
+  color: #fff;
+  font-weight: 600;
+}
+.ta-btn {
+  background: rgba(120, 120, 128, 0.32);
+  color: var(--ios-label, #fff);
+}
+/* 3. 盒图 */
+.ta-map {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  align-self: center;
+  width: min(100%, 210px);
+}
+.ta-cell {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: rgba(120, 120, 128, 0.28);
+}
+.ta-cell.is-filled {
+  background: rgba(10, 132, 255, 0.35);
+}
+.ta-cell.is-current {
+  background: var(--ios-blue, #0a84ff);
+}
+.ta-cell.is-next {
+  border: 1px dashed var(--ios-blue, #0a84ff);
+  background: transparent;
+}
+.ta-cell.is-blank {
+  background: rgba(255, 159, 10, 0.35);
+}
+.ta-cell.is-photo {
+  background: rgba(10, 132, 255, 0.2);
+  box-shadow: inset 0 0 0 1px var(--ios-blue, #0a84ff);
+}
+.ta-legend {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+}
+.ta-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ta-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(120, 120, 128, 0.32);
+}
+.ta-legend i.is-current {
+  background: var(--ios-blue, #0a84ff);
+}
+.ta-legend i.is-filled {
+  background: rgba(10, 132, 255, 0.35);
+}
+.ta-legend i.is-next {
+  border: 1px dashed var(--ios-blue, #0a84ff);
+  background: transparent;
+}
+/* 4. 底部导航 */
+.ta-tabbar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  padding: 8px 2px 6px;
+  border-top: 0.5px solid var(--ios-sep, #38383a);
+  border-radius: 10px;
+  background: rgba(22, 22, 24, 0.82);
+}
+.ta-tabbar span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--ios-label-2, rgba(235, 235, 245, 0.6));
+  white-space: nowrap;
+}
+.ta-tabbar span.is-active {
+  color: var(--ios-blue, #0a84ff);
+}
+/* 5. 操作条 */
+.ta-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(22, 22, 24, 0.82);
+  border-top: 0.5px solid var(--ios-sep, #38383a);
+}
+.ta-toolbar > span {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(120, 120, 128, 0.24);
+  font-size: 11px;
+  color: var(--ios-label, #fff);
+  white-space: nowrap;
+}
+.ta-toolbar > span.ta-text {
+  background: transparent;
+  color: var(--ios-blue, #0a84ff);
+}
+
+@media (max-width: 380px) {
+  .tour-head,
+  .tour-body {
+    padding-inline: 16px;
+  }
+  .tour-next {
+    min-width: 116px;
+    padding: 0 18px;
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-sheet {
+    animation: none;
+  }
+}

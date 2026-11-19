@@ -72,6 +72,11 @@ check("登录并进入团队", (await page.locator(".p-sidebar, .p-workspace").c
 // 1. create three boxes inside the demo project through the entry app
 await click(/开始录入/);
 await page.waitForTimeout(1200);
+// first-run navigation tour may cover the app; dismiss it for automation
+if (await page.locator(".tour-backdrop").count()) {
+  await page.locator(".tour-skip").click();
+  await page.waitForTimeout(500);
+}
 const projectName = "长期样本队列 · 演示";
 for (const [index, suffix] of ["A", "B", "C"].entries()) {
   if (index > 0) {
@@ -101,7 +106,7 @@ check("进入项目仓库", (await page.locator(".w-projectbar").count()) > 0);
 // 2. DIY a container with three different layer layouts
 await click(/添加容器/);
 await page.waitForTimeout(1200);
-const designer = page.locator(".w-designer");
+const designer = page.locator(".w-sheet").first();
 await designer.locator("input").first().fill("E2E-测试冰箱");
 const dims = [
   [2, 3, 1],
@@ -115,7 +120,7 @@ for (let layer = 0; layer < dims.length; layer++) {
   }
 }
 await shot("2-container-designer");
-const capacityText = await designer.locator(".w-total").innerText();
+const capacityText = await designer.innerText();
 check(
   "容器容量按层计算正确",
   capacityText.includes("22"),
@@ -152,10 +157,11 @@ const canvasBox = await page.locator(".w-canvas canvas").boundingBox().catch(() 
 check("3D 画布已渲染", !!canvasBox && canvasBox.width > 200, JSON.stringify(canvasBox));
 const controls = await page.locator(".w-3d-buttons button").allInnerTexts();
 check(
-  "3D 交互控件齐全",
-  ["左转", "右转", "正面", "俯视", "放大", "缩小", "复位", "自动旋转"].every((label) =>
+  "3D 交互控件符合精简规范",
+  ["放大", "缩小", "复位", "自动旋转"].every((label) =>
     controls.some((text) => text.includes(label)),
-  ),
+  ) &&
+    !controls.some((text) => /左转|右转|正面|俯视/.test(text)),
   controls.join("/"),
 );
 const opacity = await page.locator('input[aria-label="线框透明度"]').count();

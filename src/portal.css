@@ -20,6 +20,22 @@
   --warning-soft: #fffaeb;
   --danger: #dc2626;
   --danger-soft: #fef3f2;
+  /* iOS 浅色令牌（手机 ≤760px 使用，见 docs/IOS-SWIFTUI-ADAPTATION.md §1.2） */
+  --ios-bg: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-card-2: #f2f2f7;
+  --ios-sep: #c6c6c8;
+  --ios-label: #000000;
+  --ios-label-2: rgba(60, 60, 67, 0.6);
+  --ios-label-3: rgba(60, 60, 67, 0.3);
+  --ios-blue: #007aff;
+  --ios-green: #34c759;
+  --ios-orange: #ff9500;
+  --ios-red: #ff3b30;
+  --ios-fill: rgba(120, 120, 128, 0.2);
+  --ios-fill-2: rgba(120, 120, 128, 0.16);
+  --ios-material: rgba(249, 249, 249, 0.82);
+  --ios-sep-line: 0.5px;
   color-scheme: light;
   color: var(--text);
   background: var(--bg);
@@ -1878,5 +1894,1229 @@
   .p-page-head .p-secondary {
     font-size: 12px;
     padding: 0 10px;
+  }
+}
+
+/* ============================================================
+   手机端 iOS / SwiftUI 浅色适配（≤760px）
+   令牌：docs/IOS-SWIFTUI-ADAPTATION.md §1.2；组件 §2；页面 §3。
+   桌面（≥761px）不进入本区块，保持原信息密集控制台。
+   ============================================================ */
+
+/* iOS 专用装饰元素在桌面隐藏 */
+.portal .p-nav-chevron,
+.portal .p-row-chevron,
+.portal .p-drawer-grabber {
+  display: none;
+}
+
+@keyframes p-ios-drawer-in {
+  from {
+    transform: translateX(-12px);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes p-ios-sheet-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes p-ios-toast-in {
+  from {
+    transform: translate(-50%, -8px);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+
+@media (max-width: 760px) {
+  /* ---------- 基础：iOS 底色 / 字体 / 分组卡 ---------- */
+  .portal {
+    background: var(--ios-bg);
+    color: var(--ios-label);
+    font-family:
+      -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    font-size: 15px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .portal .p-content {
+    min-height: 100dvh;
+  }
+  .portal .p-main {
+    max-width: none;
+    padding: 16px 16px calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+  .portal .p-card {
+    margin: 0 0 16px;
+    padding: 16px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+    box-shadow: none;
+  }
+  .portal .p-card.p-flush {
+    padding: 0;
+    overflow: hidden;
+  }
+  .portal .p-muted {
+    color: var(--ios-label-2);
+  }
+  .portal .p-small {
+    font-size: 13px;
+  }
+  .portal .p-note {
+    font-size: 13px;
+    color: var(--ios-label-2);
+  }
+  .portal .p-page-desc {
+    margin-top: 2px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* ---------- 表单控件：iOS 填充式输入框 ---------- */
+  .portal
+    input:where(
+      :not([type="checkbox"]):not([type="radio"]):not([type="range"])
+    ),
+  .portal select,
+  .portal textarea {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+    color: var(--ios-label);
+    font-size: 17px;
+  }
+  .portal textarea {
+    height: auto;
+    min-height: 88px;
+    padding: 10px 12px;
+    line-height: 1.45;
+  }
+  .portal input:focus,
+  .portal select:focus,
+  .portal textarea:focus {
+    border: 0;
+    box-shadow: 0 0 0 2px var(--ios-blue);
+  }
+  .portal input::placeholder,
+  .portal textarea::placeholder {
+    color: var(--ios-label-3);
+  }
+  .portal .p-field {
+    margin-bottom: 12px;
+  }
+  .portal .p-field > span {
+    margin-bottom: 6px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+
+  /* ---------- 按钮：主胶囊 / 次填充 / 文本蓝 ---------- */
+  .portal button {
+    min-height: 44px;
+  }
+  .portal .p-primary {
+    min-height: 50px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--ios-blue);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .portal .p-primary:hover:not(:disabled) {
+    background: #0071eb;
+  }
+  .portal .p-primary svg {
+    width: 18px;
+    height: 18px;
+  }
+  .portal .p-primary:disabled {
+    opacity: 0.45;
+  }
+  .portal .p-secondary {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .portal .p-secondary:hover:not(:disabled) {
+    background: var(--ios-fill);
+    color: var(--ios-blue);
+  }
+  .portal .p-secondary:disabled {
+    opacity: 0.45;
+  }
+  .portal .p-secondary svg {
+    width: 17px;
+    height: 17px;
+  }
+  .portal .p-link {
+    min-height: 44px;
+    padding: 0 2px;
+    color: var(--ios-blue);
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .portal .p-link:hover {
+    color: var(--ios-blue);
+    text-decoration: none;
+    opacity: 0.7;
+  }
+  .portal .p-icon-btn {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 10px;
+    color: var(--ios-blue);
+  }
+  .portal .p-icon-btn:hover:not(:disabled) {
+    background: var(--ios-fill-2);
+    border: 0;
+    color: var(--ios-blue);
+  }
+
+  /* ---------- 导航栏（顶栏 44） ---------- */
+  .portal .p-topbar {
+    height: 44px;
+    padding: 0 4px;
+    border-bottom: 0;
+    background: var(--ios-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    box-shadow: inset 0 -0.5px 0 var(--ios-sep);
+    gap: 0;
+  }
+  .portal .p-topbar-left {
+    flex: 1 1 auto;
+    gap: 0;
+    min-width: 0;
+  }
+  .portal .p-topbar-right {
+    gap: 0;
+  }
+  .portal .p-menu {
+    display: inline-grid;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    color: var(--ios-blue);
+  }
+  .portal .p-menu:hover:not(:disabled) {
+    background: var(--ios-fill-2);
+    border: 0;
+    color: var(--ios-blue);
+  }
+  .portal .p-menu svg,
+  .portal .p-icon-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+  .portal .p-crumb {
+    position: absolute;
+    left: 50%;
+    max-width: 46%;
+    transform: translateX(-50%);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+    pointer-events: none;
+  }
+  .portal .p-crumb-prefix {
+    display: none;
+  }
+  /* 在线时不占导航栏宽度；离线/待同步时以材质胶囊显示文字状态 */
+  .portal .p-sync {
+    display: none;
+  }
+  .portal .p-sync:has(.p-dot:not(.online)) {
+    position: fixed;
+    top: calc(48px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    z-index: 19;
+    display: inline-flex;
+    max-width: calc(100vw - 32px);
+    padding: 5px 12px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: var(--warning-soft);
+    color: var(--warning);
+    font-size: 12px;
+    box-shadow: 0 2px 8px rgba(16, 24, 40, 0.1);
+  }
+  .portal .p-topbar-primary {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--ios-blue);
+    color: #fff;
+    font-size: 0;
+    line-height: 1;
+  }
+  .portal .p-topbar-primary svg {
+    width: 20px;
+    height: 20px;
+  }
+  .portal .p-topbar-primary.p-secondary {
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+  }
+
+  /* ---------- 侧栏抽屉：iOS 分组列表 ---------- */
+  .portal .p-nav-backdrop {
+    display: none;
+  }
+  .portal.p-nav-open .p-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgba(0, 0, 0, 0.32);
+    cursor: pointer;
+  }
+  .portal.p-nav-open .p-sidebar {
+    display: flex;
+    z-index: 100;
+    width: min(320px, 84vw);
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 0 0;
+    border-right: 0;
+    border-radius: 0;
+    background: var(--ios-bg);
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.2);
+    animation: p-ios-drawer-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .portal .p-sidebar > .p-brand {
+    padding: 8px 16px 14px;
+    color: var(--ios-label);
+    font-size: 20px;
+  }
+  .portal .p-sidebar > .p-brand > svg {
+    width: 22px;
+    height: 22px;
+    color: var(--ios-blue);
+  }
+  .portal .p-brand .p-brand-en {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-sidebar .p-current-team {
+    margin: 0 16px 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    gap: 4px;
+  }
+  .portal .p-sidebar .p-team-icon {
+    display: none;
+  }
+  .portal .p-sidebar .p-current-team strong {
+    color: var(--ios-label-2);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .portal .p-sidebar .p-current-team small {
+    color: var(--ios-label-3);
+    font-size: 11px;
+  }
+  .portal .p-sidebar nav {
+    gap: 0;
+    margin: 0 16px;
+    padding: 2px 0;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .portal .p-sidebar nav button {
+    position: relative;
+    justify-content: flex-start;
+    gap: 14px;
+    width: 100%;
+    height: 48px;
+    min-height: 48px;
+    padding: 0 14px 0 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ios-label);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .portal .p-sidebar nav button:hover:not(:disabled) {
+    background: transparent;
+    color: var(--ios-label);
+  }
+  .portal .p-sidebar nav button + button::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 50px;
+    height: var(--ios-sep-line);
+    background: var(--ios-sep);
+  }
+  .portal .p-sidebar nav button svg {
+    width: 20px;
+    height: 20px;
+    color: var(--ios-label-2);
+  }
+  .portal .p-sidebar nav button .p-nav-chevron {
+    display: block;
+    margin-left: auto;
+    width: 16px;
+    height: 16px;
+    color: var(--ios-label-3);
+  }
+  .portal .p-sidebar nav button.active {
+    background: transparent;
+    color: var(--ios-blue);
+    font-weight: 500;
+  }
+  .portal .p-sidebar nav button.active svg:not(.p-nav-chevron) {
+    color: var(--ios-blue);
+  }
+  .portal .p-sidebar .p-sidebar-bottom {
+    gap: 10px;
+    margin: auto 16px 0;
+    padding: 10px 10px 10px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .portal .p-sidebar .p-avatar {
+    width: 32px;
+    height: 32px;
+    background: var(--ios-fill-2);
+    color: var(--ios-label-2);
+    font-size: 15px;
+  }
+  .portal .p-sidebar .p-sidebar-user strong {
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .portal .p-sidebar .p-sidebar-user small {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-sidebar .p-icon-btn {
+    color: var(--ios-label-2);
+  }
+  .portal .p-switch {
+    width: auto;
+    height: 48px;
+    min-height: 48px;
+    margin: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+    color: var(--ios-blue);
+    font-size: 17px;
+    font-weight: 400;
+  }
+  .portal .p-switch:hover:not(:disabled) {
+    background: var(--ios-fill-2);
+    color: var(--ios-blue);
+  }
+
+  /* ---------- 页面标题（iOS 大标题） ---------- */
+  .portal .p-page-head {
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 16px;
+  }
+  .portal .p-page-head h1 {
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0;
+  }
+  .portal .p-page-head .p-secondary,
+  .portal .p-page-head > .p-secondary {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 15px;
+  }
+
+  /* ---------- 概览：2×2 指标卡 / 待处理分组行 ---------- */
+  .portal .p-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .portal .p-metric {
+    margin: 0;
+    padding: 14px 16px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .portal .p-metric > span {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-metric > strong {
+    margin-top: 2px;
+    color: var(--ios-label);
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .portal .p-section-heading {
+    margin-bottom: 8px;
+    gap: 8px;
+  }
+  .portal .p-section-heading h2 {
+    color: var(--ios-label-2);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  .portal .p-section-heading > .p-link,
+  .portal .p-section-heading > .p-primary,
+  .portal .p-section-heading > .p-secondary {
+    margin-left: auto;
+  }
+  .portal .p-todos {
+    margin: 0 -16px -16px;
+  }
+  .portal .p-todo {
+    gap: 10px;
+    min-height: 48px;
+    padding: 0 16px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .p-todo:last-child {
+    border-bottom: 0;
+  }
+  .portal .p-todo-label {
+    font-size: 17px;
+    color: var(--ios-label);
+  }
+  .portal .p-todo-count {
+    color: var(--ios-label-2);
+    font-size: 15px;
+  }
+  .portal .p-todo .p-link {
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .portal .p-todo-empty {
+    padding: 4px 0 8px;
+  }
+  /* 开始使用引导：分组行 */
+  .portal .p-onboarding {
+    padding: 16px;
+  }
+  .portal .p-onboarding-actions {
+    gap: 8px;
+  }
+  .portal .p-onboarding-actions .p-link {
+    min-height: 32px;
+    font-size: 13px;
+  }
+  .portal .p-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-top: 4px;
+  }
+  .portal .p-step {
+    padding: 12px 0;
+    border: 0;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    border-radius: 0;
+    background: transparent;
+  }
+  .portal .p-step:first-child {
+    border-top: 0;
+  }
+  .portal .p-step.is-done {
+    background: transparent;
+    border-color: var(--ios-sep);
+  }
+  .portal .p-step strong {
+    color: var(--ios-label);
+    font-size: 15px;
+  }
+  .portal .p-step small {
+    color: var(--ios-label-2);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .portal .p-step-link {
+    font-size: 15px;
+  }
+  .portal .p-step-tag {
+    font-size: 12px;
+  }
+  .portal .p-overview-grid {
+    gap: 16px;
+  }
+  .portal .p-overview-grid > .p-card {
+    margin-bottom: 0;
+  }
+
+  /* ---------- 标签 / 状态 ---------- */
+  .portal .p-tag {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  /* ---------- 表格 → iOS 分组列表 ---------- */
+  .portal .p-table-wrap {
+    max-width: 100%;
+    overflow: visible;
+  }
+  .portal .p-table-wrap table {
+    min-width: 0 !important;
+  }
+  .portal .p-table-wrap thead {
+    display: none;
+  }
+  .portal .p-table-fluid th.p-col-sm,
+  .portal .p-table-fluid td.p-col-sm {
+    display: none;
+  }
+
+  /* 样本库存 / 最近录入（SampleTable）：两行列表行 + chevron */
+  .portal .p-card.p-flush tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+    grid-template-areas:
+      "code status chevron"
+      "place place chevron";
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 1px;
+    min-height: 62px;
+    padding: 10px 16px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .p-card.p-flush tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .portal .p-card.p-flush tbody tr:hover td,
+  .portal .p-card.p-flush tbody tr.p-row-selected td,
+  .portal .p-card.p-flush tbody tr.p-row-selected:hover td {
+    background: transparent;
+  }
+  .portal .p-card.p-flush tbody tr.p-row-selected {
+    background: var(--ios-fill-2);
+  }
+  .portal .p-card.p-flush tbody td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    color: var(--ios-label-2);
+    font-size: 15px;
+    white-space: normal;
+  }
+  .portal .p-card.p-flush tbody td:nth-child(1) {
+    grid-area: code;
+    color: var(--ios-label);
+    font-size: 17px;
+  }
+  .portal .p-card.p-flush tbody td:nth-child(2) {
+    grid-area: place;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-card.p-flush tbody td:nth-child(5) {
+    grid-area: status;
+    justify-self: end;
+  }
+  .portal .p-card.p-flush tbody td.p-row-action {
+    grid-area: chevron;
+    justify-self: end;
+  }
+  .portal .p-card.p-flush td.p-row-action button.p-link {
+    justify-content: flex-end;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    margin-right: -12px;
+    padding: 0 12px;
+    color: var(--ios-label-3);
+  }
+  .portal .p-card.p-flush td.p-row-action .p-row-action-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .portal .p-card.p-flush td.p-row-action .p-row-chevron {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .portal .p-card.p-flush tbody td.p-row-action button.p-link:hover {
+    background: transparent;
+    color: var(--ios-label-2);
+  }
+
+  /* 最近操作 / 成员 / 操作记录：通用列表行 */
+  .portal .p-card:not(.p-flush) tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1px 8px;
+    padding: 11px 0;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .p-card:not(.p-flush) tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .portal .p-card:not(.p-flush) tbody tr:hover td {
+    background: transparent;
+  }
+  .portal .p-card:not(.p-flush) tbody td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    white-space: normal;
+  }
+  .portal .p-card:not(.p-flush) tbody td:first-child {
+    color: var(--ios-label);
+    font-size: 17px;
+  }
+  .portal .p-card:not(.p-flush) tbody td:last-child:not(:first-child) {
+    margin-left: auto;
+  }
+  .portal .p-overview-grid tbody td:nth-child(1),
+  .portal .p-audit tbody td:nth-child(1) {
+    order: 3;
+    flex-basis: 100%;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-overview-grid tbody td:nth-child(2),
+  .portal .p-overview-grid tbody td:nth-child(3),
+  .portal .p-audit tbody td:nth-child(2),
+  .portal .p-audit tbody td:nth-child(3) {
+    order: 1;
+    color: var(--ios-label);
+    font-size: 15px;
+  }
+  /* 「最近录入」用 SampleTable（编号 + 盒位 + 状态），保持编号为首行 */
+  .portal .p-overview-grid .p-table-rows tbody td:nth-child(1) {
+    order: 0;
+    flex-basis: 100%;
+    color: var(--ios-label);
+    font-size: 17px;
+  }
+  .portal .p-overview-grid .p-table-rows tbody td:nth-child(2) {
+    order: 1;
+    flex-basis: 100%;
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-overview-grid .p-table-rows tbody td:nth-child(5) {
+    order: 2;
+    margin-left: auto;
+  }
+  .portal .p-card:not(.p-flush) tbody tr:first-child td {
+    padding-top: 2px;
+  }
+  /* 低优先列在手机端隐藏（覆盖上面的列表行 display 设定） */
+  .portal .p-card .p-table-fluid th.p-col-sm,
+  .portal .p-card .p-table-fluid td.p-col-sm,
+  .portal .p-card.p-flush .p-table-fluid th.p-col-sm,
+  .portal .p-card.p-flush .p-table-fluid td.p-col-sm {
+    display: none;
+  }
+
+  /* ---------- 分页 ---------- */
+  .portal .p-pagination {
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-pagination button {
+    height: 40px;
+    min-height: 40px;
+    font-size: 13px;
+  }
+
+  /* ---------- 样本库存：筛选分组卡 ---------- */
+  .portal .p-toolbar {
+    display: block;
+    margin: 0 0 16px;
+    padding: 10px 12px 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .portal .p-toolbar .p-search {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    height: 40px;
+    margin: 0;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-fill-2);
+    color: var(--ios-label-3);
+    box-shadow: none;
+  }
+  .portal .p-toolbar .p-search:focus-within {
+    box-shadow: 0 0 0 2px var(--ios-blue);
+  }
+  .portal .p-toolbar .p-search input {
+    width: 100%;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 17px;
+  }
+  .portal .p-toolbar .p-search input:focus {
+    box-shadow: none;
+  }
+  .portal .p-toolbar select {
+    width: 100%;
+    height: 48px;
+    margin: 0;
+    padding: 0 4px;
+    border: 0;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    border-radius: 0;
+    background: transparent;
+    color: var(--ios-label);
+    font-size: 17px;
+  }
+  .portal .p-toolbar .p-result-count {
+    display: block;
+    margin: 0;
+    padding: 8px 4px 10px;
+    color: var(--ios-label-2);
+    font-size: 13px;
+    text-align: right;
+  }
+  .portal .p-toolbar > .p-link {
+    display: flex;
+    justify-content: flex-end;
+    width: 100%;
+    margin: 0;
+    padding: 0 4px;
+    border-top: var(--ios-sep-line) solid var(--ios-sep);
+    font-size: 15px;
+  }
+  .portal .p-empty {
+    padding: 28px 16px;
+  }
+  .portal .p-empty h3 {
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .portal .p-empty p {
+    color: var(--ios-label-2);
+    font-size: 13px;
+  }
+  .portal .p-empty > svg {
+    color: var(--ios-label-3);
+  }
+  .portal .p-empty-action .p-primary {
+    min-width: 220px;
+  }
+
+  /* ---------- 样本详情：底部 sheet + grabber ---------- */
+  .portal .p-drawer-backdrop {
+    background: rgba(0, 0, 0, 0.4);
+  }
+  .portal .p-drawer {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-width: none;
+    max-height: 88dvh;
+    border: 0;
+    border-radius: 10px 10px 0 0;
+    background: var(--ios-card);
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.16);
+    animation-name: p-ios-sheet-in;
+    animation-duration: 280ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .portal .p-drawer-grabber {
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 5px;
+    margin: 8px auto 0;
+    border-radius: 999px;
+    background: var(--ios-label-3);
+  }
+  .portal .p-drawer-head {
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px 12px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .p-drawer-head h2 {
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .portal .p-drawer-head > .p-secondary {
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 15px;
+  }
+  .portal .p-drawer-body {
+    padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  .portal .p-drawer .p-detail-grid {
+    gap: 28px;
+  }
+  .portal .p-detail-grid h3 {
+    color: var(--ios-label-2);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .portal .p-drawer-body .p-detail-grid form .p-primary {
+    position: sticky;
+    bottom: 12px;
+    z-index: 5;
+    width: 100%;
+    margin-top: 12px;
+    box-shadow: 0 -10px 18px -10px rgba(16, 24, 40, 0.28);
+  }
+  .portal .p-history {
+    border-left: 2px solid var(--ios-sep);
+  }
+  .portal .p-history strong {
+    font-size: 15px;
+  }
+  .portal .p-history p,
+  .portal .p-history small {
+    font-size: 13px;
+  }
+  .portal .p-label-image figcaption {
+    font-size: 13px;
+    color: var(--ios-label-2);
+  }
+
+  /* ---------- 团队成员 ---------- */
+  .portal .p-select-inline {
+    width: auto;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 32px 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background-color: var(--ios-fill-2);
+    color: var(--ios-label);
+    font-size: 15px;
+  }
+  .portal .p-card .p-section-heading > .p-primary {
+    min-height: 40px;
+    padding: 0 16px;
+    font-size: 15px;
+  }
+  .portal .p-invite {
+    max-width: none;
+  }
+  .portal .p-invite .p-two {
+    gap: 0;
+  }
+  .portal .p-team-id {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 16px;
+  }
+  .portal .p-team-id .p-field {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+  }
+  .portal .p-team-id > .p-secondary {
+    align-self: stretch;
+  }
+
+  /* ---------- 订阅与用量 ---------- */
+  .portal .p-subscription {
+    max-width: none;
+  }
+  .portal .p-status-banner {
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    border: 0;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .portal .p-status-banner > span:last-child {
+    flex: 1 1 100%;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .portal .p-plan-row {
+    padding-bottom: 14px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+  }
+  .portal .p-plan-row h2 {
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .portal .p-dl {
+    margin: 0 -16px;
+  }
+  .portal .p-dl > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 0 16px;
+    min-height: 48px;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+    font-size: 17px;
+  }
+  .portal .p-dl > div:first-child {
+    padding-top: 0;
+  }
+  .portal .p-dl > div:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+  .portal .p-dl dt {
+    color: var(--ios-label);
+  }
+  .portal .p-dl dd {
+    justify-self: end;
+    color: var(--ios-label-2);
+    font-weight: 400;
+  }
+  .portal .p-export-actions {
+    gap: 10px;
+  }
+  .portal .p-export-actions .p-secondary {
+    flex: 1 1 100%;
+  }
+  .portal .p-subscription-note {
+    font-size: 13px;
+    color: var(--ios-label-2);
+  }
+
+  /* ---------- 操作记录：iOS 分段控件 ---------- */
+  .portal .p-audit {
+    padding: 16px;
+  }
+  .portal .p-audit .p-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    margin: 0 0 16px;
+    padding: 2px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 9px;
+    background: var(--ios-fill-2);
+  }
+  .portal .p-audit .p-tabs button {
+    height: 32px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ios-label);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .portal .p-audit .p-tabs button.active {
+    background: var(--ios-card);
+    color: var(--ios-label);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  /* ---------- 分隔线内缩（iOS 列表 hairline） ---------- */
+  .portal .p-card.p-flush tbody tr,
+  .portal .p-todo,
+  .portal .p-dl > div {
+    position: relative;
+    border-bottom: 0;
+  }
+  .portal .p-card.p-flush tbody tr:not(:last-child)::after,
+  .portal .p-todo:not(:last-child)::after,
+  .portal .p-dl > div:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 16px;
+    height: 0.5px;
+    background: var(--ios-sep);
+  }
+
+  /* ---------- Toast：iOS 通知胶囊 ---------- */
+  .portal .p-toast {
+    top: calc(52px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    max-width: none;
+    width: calc(100vw - 32px);
+    padding: 12px 14px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--ios-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    color: var(--ios-label);
+    font-size: 13px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+    animation: p-ios-toast-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .portal .p-toast-close {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+  }
+
+  /* ---------- 登录 / 选择团队（沿用 iOS 卡片） ---------- */
+  .portal.p-auth .p-auth-brand {
+    border-bottom: 0;
+    background: var(--ios-card);
+  }
+  .portal .p-auth-card,
+  .portal .p-picker-actions .p-card {
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .portal.p-picker {
+    background: var(--ios-bg);
+  }
+  .portal .p-team-table {
+    overflow: hidden;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ios-card);
+  }
+  .portal .p-team-head {
+    display: none;
+  }
+  .portal .p-team {
+    min-height: 48px;
+    border: 0;
+    border-bottom: var(--ios-sep-line) solid var(--ios-sep);
+    border-radius: 0;
+  }
+  .portal .p-team:last-of-type {
+    border-bottom: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal.p-nav-open .p-sidebar,
+  .portal .p-drawer,
+  .portal .p-toast {
+    animation: none;
+  }
+}
+
+/* 专注录入模式：与 iOS 深色 App 统一（浅色返回条 + 深色 App 会割裂） */
+.p-focus-wrap {
+  background: #000;
+}
+.p-focus-bar {
+  background: rgba(22, 22, 24, 0.82);
+  color: #fff;
+  border-bottom: 0.5px solid #38383a;
+  color-scheme: dark;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+.p-focus-bar .p-dot {
+  background: #ff9f0a;
+}
+.p-focus-bar .p-dot.online {
+  background: #30d158;
+}
+.p-focus-back {
+  color: #0a84ff;
+  min-height: 44px;
+  font-size: 15px;
+}
+.p-focus-context {
+  color: rgba(235, 235, 245, 0.6);
+  font-size: 13px;
+}
+.p-focus-sync {
+  color: rgba(235, 235, 245, 0.6);
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .p-focus-bar {
+    height: 44px;
+    flex-basis: 44px;
+    padding: 0 8px;
+  }
+  .p-focus-context {
+    max-width: 44vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 760px) {
+  .p-focus-wrap .p-focus-body {
+    min-height: calc(100dvh - 44px);
   }
 }
