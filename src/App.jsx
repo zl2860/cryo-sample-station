@@ -31,6 +31,7 @@ import {
   MapPin,
   LoaderCircle,
   Mic,
+  Cuboid,
 } from "lucide-react";
 import Scanner, { signalSuccess } from "./Scanner";
 import BoxLibrary from "./BoxLibrary";
@@ -178,7 +179,7 @@ function InputModes({ mode, onChange }) {
 function Pill({ children, tone = "green" }) {
   return <span className={`pill ${tone}`}>{children}</span>;
 }
-export default function App({ embedded = false }) {
+export default function App({ embedded = false, onWarehouse }) {
   const view = useStore(),
     { state, prefs, outbox } = view;
   const [tab, setTab] = useState("scan"),
@@ -1058,7 +1059,10 @@ export default function App({ embedded = false }) {
           )}
         </main>
       </div>
-      <nav className="mobile-nav" aria-label="主导航">
+      <nav
+        className={`mobile-nav ${onWarehouse ? "has-warehouse" : ""}`}
+        aria-label="主导航"
+      >
         {NAV.map(([id, Icon, label]) => (
           <button
             key={id}
@@ -1070,6 +1074,12 @@ export default function App({ embedded = false }) {
             <span>{label}</span>
           </button>
         ))}
+        {onWarehouse && (
+          <button onClick={() => onWarehouse()}>
+            <Cuboid size={22} />
+            <span>仓库</span>
+          </button>
+        )}
       </nav>
       {toast && (
         <div className={`toast ${toast.type}`} role="status">
@@ -1136,6 +1146,18 @@ export default function App({ embedded = false }) {
               <Download size={16} />
               导出本盒
             </button>
+            {onWarehouse && (
+              <button
+                className="secondary"
+                onClick={() => {
+                  setModal(null);
+                  onWarehouse();
+                }}
+              >
+                <Cuboid size={16} />
+                去仓库安放
+              </button>
+            )}
             <button className="primary" onClick={openNew}>
               新建下一盒
               <ArrowRight size={16} />

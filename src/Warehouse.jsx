@@ -15,11 +15,39 @@ import Container3D from "./Container3D";
 import {
   capacity,
   containerSlots,
+  locationModeOf,
+  locationPrecision,
   packingPlan,
   positionKey,
   placementLabel,
 } from "../shared/warehouse.mjs";
 import "./warehouse.css";
+
+// 库位精度：项目级 setting，值域与展示由 shared/warehouse.mjs 提供；
+// 历史项目缺省视为 slot（docs/WAREHOUSE-GRANULARITY.md §1）。
+const MODE_ORDER = ["slot", "shelf", "container"];
+const MODE_META = {
+  slot: {
+    label: "按格位",
+    summary: "层 + 行 + 列 + 叠",
+    description: "记录到层、行、列和叠放，每盒可精确定位。默认，最细。",
+  },
+  shelf: {
+    label: "按层/区",
+    summary: "只记录层/区",
+    description:
+      "只记录到层，层可命名为上半区、下半区或第 1 区；每层容量按行 × 列 × 叠计算。",
+  },
+  container: {
+    label: "按冰箱",
+    summary: "只记录容器",
+    description: "只记录样本盒在哪台冰箱/容器，适合只要求知道大致位置。",
+  },
+};
+const modeOf = (project) => {
+  const mode = locationModeOf(project);
+  return MODE_META[mode] ? mode : "slot";
+};
 const Field = ({ label, children }) => (
   <label className="p-field">
     <span>{label}</span>
@@ -59,8 +87,11 @@ export default function Warehouse({
     [preview, setPreview] = useState(null),
     [reason, setReason] = useState("按清单核对实物并安放"),
     [search, setSearch] = useState(""),
+    [detailBoxId, setDetailBoxId] = useState(""),
     [localError, setLocalError] = useState("");
   const project = projects.find((p) => p.id === projectId) || projects[0];
+  const locationMode = modeOf(project);
+  const coarse = locationMode !== "slot";
   const ownContainers = containers.filter(
     (c) => c.projectId === project?.id && !c.archivedAt,
   );
@@ -72,11 +103,22 @@ export default function Warehouse({
     team.role !== "viewer" &&
     (globalManager || project?.managerIds.includes(user.id));
   const projectBoxes = state.boxes.filter((b) => b.projectId === project?.id);
+  const placedProject = projectBoxes.filter((b) => b.placement).length;
   const placed = projectBoxes.filter(
     (b) => container && b.placement?.containerId === container.id,
   );
-  const selectedBox = placed.find((b) => positionKey(b.placement) === selected);
+  const selectedBox = coarse
+    ? placed.find((b) => b.id === detailBoxId)
+    : placed.find((b) => positionKey(b.placement) === selected);
   const slots = container ? containerSlots(container, order) : [];
+  const shelfStats = container
+    ? container.shelves.map((s, i) => ({
+        id: s.id,
+        name: s.name || `第 ${i + 1} 层`,
+        used: placed.filter((b) => b.placement?.shelfId === s.id).length,
+        capacity: s.rows * s.cols * s.stacks,
+      }))
+    : [];
   const candidateBoxes = projectBoxes.filter(
     (b) =>
       !b.placement &&
@@ -96,6 +138,7 @@ export default function Warehouse({
     setQueue([]);
     setPreview(null);
     setSelected(null);
+    setDetailBoxId("");
     setStart("");
     setLayer("all");
     setLocalError("");
@@ -105,6 +148,23 @@ export default function Warehouse({
     setLayer(p.shelfId);
     setStart(positionKey(p));
     setPreview(null);
+  };
+  const chooseShelf = (shelfId) => {
+    setStart(shelfId);
+    setSelected(null);
+    setPreview(null);
+    setLocalError("");
+  };
+  const previewLocation = (p) => {
+    if (locationMode === "slot") return placementLabel(container, p);
+    if (locationMode === "shelf") {
+      const index = container.shelves.findIndex((s) => s.id === p.shelfId);
+      if (index < 0) return `${container.name} / 未知层`;
+      const s = container.shelves[index];
+      const defaultName = `第 ${index + 1} 层`;
+      return `第 ${index + 1} 层${s.name === defaultName ? "" : ` · ${s.name}`}`;
+    }
+    return container.name;
   };
   const move = (i, d) => {
     const next = [...queue];
@@ -120,7 +180,8 @@ export default function Warehouse({
         state.boxes,
         queue,
         order,
-        start,
+        locationMode === "container" ? "" : start,
+        locationMode,
       );
       if (!placements.length) throw new Error("请先选择需要安放的样本盒");
       setPreview({
@@ -199,6 +260,7 @@ export default function Warehouse({
           project={projectEditor}
           members={members}
           busy={busy}
+          placedCount={projectEditor.id ? placedProject : 0}
           onClose={() => setProjectEditor(null)}
           onSave={async (data) => {
             const id = projectEditor.id || crypto.randomUUID();
@@ -249,6 +311,10 @@ export default function Warehouse({
                   .map((id) => members.find((m) => m.id === id)?.name)
                   .filter(Boolean)
                   .join("、") || "由团队管理员管理"}
+              </p>
+              <p className="w-summary-meta">
+                库位精度：{MODE_META[locationMode].label} ·{" "}
+                {MODE_META[locationMode].summary}
               </p>
             </div>
             <div className="w-counts">
@@ -417,7 +483,8 @@ export default function Warehouse({
                     >
                       <span className="w-container-name">{c.name}</span>
                       <span className="w-container-meta">
-                        {c.shelves.length} 层 · 已用 {n} / {total} 盒位
+                        {c.shelves.length} 层 · 已用 {n} / {total}{" "}
+                        {locationMode === "container" ? "盒" : "盒位"}
                       </span>
                       <span
                         className="w-progress"
@@ -425,7 +492,7 @@ export default function Warehouse({
                         aria-valuemin={0}
                         aria-valuemax={total}
                         aria-valuenow={n}
-                        aria-label={`已用 ${n} / ${total} 盒位`}
+                        aria-label={`已用 ${n} / ${total} ${locationMode === "container" ? "盒" : "盒位"}`}
                       >
                         <i
                           style={{
@@ -441,7 +508,13 @@ export default function Warehouse({
               <div className="p-card w-empty">
                 <Cuboid size={24} aria-hidden="true" />
                 <h2>还没有容器</h2>
-                <p>添加容器后，可按层、行、列和叠放高度规划盒位。</p>
+                <p>
+                  {locationMode === "slot"
+                    ? "添加容器后，可按层、行、列和叠放高度规划盒位。"
+                    : locationMode === "shelf"
+                      ? "添加容器后，可设置层数与每层容量，按层安放样本盒。"
+                      : "添加容器后，可把样本盒记录到该容器。"}
+                </p>
                 {canManage ? (
                   <div className="w-empty-actions">
                     <button
@@ -476,6 +549,7 @@ export default function Warehouse({
               initial={designer}
               boxes={state.boxes}
               busy={busy}
+              precision={locationMode}
               onClose={() => setDesigner(null)}
               onSave={async (data) => {
                 const id = designer.id || crypto.randomUUID();
@@ -505,8 +579,9 @@ export default function Warehouse({
                 <div>
                   <h2>{container.name}</h2>
                   <p className="w-section-meta">
-                    已用 {placed.length} / {capacity(container)} 盒位 · 第 1
-                    层位于底部
+                    已用 {placed.length} / {capacity(container)}{" "}
+                    {locationMode === "container" ? "盒" : "盒位"}
+                    {locationMode === "slot" && " · 第 1 层位于底部"}
                   </p>
                 </div>
                 <div className="w-section-actions">
@@ -547,11 +622,18 @@ export default function Warehouse({
                     boxes={placed}
                     preview={preview && !stale ? preview.placements : []}
                     selected={selected}
-                    onSelect={inspectSlot}
+                    onSelect={locationMode === "slot" ? inspectSlot : undefined}
                     layer={layer}
-                    onLayerChange={setLayer}
+                    onLayerChange={
+                      locationMode === "slot" ? setLayer : undefined
+                    }
+                    precision={locationMode}
+                    selectedShelf={locationMode === "shelf" ? start : ""}
+                    onSelectShelf={
+                      locationMode === "shelf" ? chooseShelf : undefined
+                    }
                   />
-                  {selected && (
+                  {!coarse && selected && (
                     <p className="w-focus">
                       已选格位：
                       {placementLabel(
@@ -561,14 +643,23 @@ export default function Warehouse({
                       · {selectedBox?.name || "空位"}
                     </p>
                   )}
-                  <ShelfMap
-                    container={container}
-                    boxes={placed}
-                    preview={preview && !stale ? preview.placements : []}
-                    layer={layer}
-                    selected={selected}
-                    onSelect={inspectSlot}
-                  />
+                  {locationMode === "slot" ? (
+                    <ShelfMap
+                      container={container}
+                      boxes={placed}
+                      preview={preview && !stale ? preview.placements : []}
+                      layer={layer}
+                      selected={selected}
+                      onSelect={inspectSlot}
+                    />
+                  ) : locationMode === "shelf" ? (
+                    <ShelfCapacity
+                      stats={shelfStats}
+                      selectedShelf={start}
+                      preview={preview && !stale ? preview.placements : []}
+                      onSelect={chooseShelf}
+                    />
+                  ) : null}
                 </div>
                 <section className="p-card w-pack">
                   <div className="w-card-head">
@@ -578,7 +669,11 @@ export default function Warehouse({
                     </h2>
                   </div>
                   <p className="w-help">
-                    点击 3D 或格位图选择起始格位；每个格位放 1 个样本盒。
+                    {locationMode === "slot"
+                      ? "点击 3D 或格位图选择起始格位；每个格位放 1 个样本盒。"
+                      : locationMode === "shelf"
+                        ? "选择起始层/区后按顺序填充；每层容量为行 × 列 × 叠，不记录具体行列。"
+                        : `只记录样本盒所在的容器，不记录层与格位；当前容器容量为 ${capacity(container)} 盒。`}
                   </p>
                   {canManage ? (
                     <>
@@ -690,39 +785,70 @@ export default function Warehouse({
                           </ol>
                         </>
                       )}
-                      <Field label="铺位顺序">
-                        <select
-                          value={order}
-                          onChange={(e) => {
-                            setOrder(e.target.value);
-                            setPreview(null);
-                          }}
-                        >
-                          <option value="row">先逐行铺满，再向上叠放</option>
-                          <option value="stack">
-                            先叠满当前行列，再放下一列
-                          </option>
-                        </select>
-                      </Field>
-                      <Field label="起始格位">
-                        <select
-                          value={start}
-                          onChange={(e) => {
-                            setStart(e.target.value);
-                            setPreview(null);
-                          }}
-                        >
-                          <option value="">从第一个空位开始</option>
-                          {slots.map((p) => (
-                            <option key={positionKey(p)} value={positionKey(p)}>
-                              {placementLabel(container, p).replace(
-                                `${container.name} / `,
-                                "",
-                              )}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
+                      {locationMode === "slot" && (
+                        <>
+                          <Field label="铺位顺序">
+                            <select
+                              value={order}
+                              onChange={(e) => {
+                                setOrder(e.target.value);
+                                setPreview(null);
+                              }}
+                            >
+                              <option value="row">先逐行铺满，再向上叠放</option>
+                              <option value="stack">
+                                先叠满当前行列，再放下一列
+                              </option>
+                            </select>
+                          </Field>
+                          <Field label="起始格位">
+                            <select
+                              value={start}
+                              onChange={(e) => {
+                                setStart(e.target.value);
+                                setPreview(null);
+                              }}
+                            >
+                              <option value="">从第一个空位开始</option>
+                              {slots.map((p) => (
+                                <option
+                                  key={positionKey(p)}
+                                  value={positionKey(p)}
+                                >
+                                  {placementLabel(container, p).replace(
+                                    `${container.name} / `,
+                                    "",
+                                  )}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
+                        </>
+                      )}
+                      {locationMode === "shelf" && (
+                        <Field label="起始层/区">
+                          <select
+                            value={start}
+                            onChange={(e) => chooseShelf(e.target.value)}
+                          >
+                            <option value="">从第一层开始</option>
+                            {shelfStats.map((s, i) => {
+                              const defaultName = `第 ${i + 1} 层`;
+                              return (
+                                <option key={s.id} value={s.id}>
+                                  {`第 ${i + 1} 层${s.name === defaultName ? "" : ` · ${s.name}`} · 已放 ${s.used}/${s.capacity} 盒`}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </Field>
+                      )}
+                      {locationMode === "container" && (
+                        <p className="w-pack-total">
+                          当前 已放 <strong>{placed.length}</strong> /{" "}
+                          {capacity(container)} 盒
+                        </p>
+                      )}
                       <button
                         type="button"
                         className="p-secondary w-full"
@@ -753,7 +879,7 @@ export default function Warehouse({
                                         ?.name
                                     }
                                   </strong>
-                                  <small>{placementLabel(container, p)}</small>
+                                  <small>{previewLocation(p)}</small>
                                 </li>
                               ))}
                             </ol>
@@ -785,12 +911,14 @@ export default function Warehouse({
                             }}
                           >
                             <Check size={16} />
-                            确认安放 {preview.placements.length} 盒
+                            {locationMode === "slot"
+                              ? `确认安放 ${preview.placements.length} 盒`
+                              : `确认安放 ${preview.placements.length} 盒到 ${container.name}`}
                           </button>
                         </div>
                       )}
                       <p className="w-help">
-                        安放只更新盒位；入库状态在样本库存中确认。
+                        安放只更新位置；入库状态在样本库存中确认。
                       </p>
                     </>
                   ) : (
@@ -812,6 +940,7 @@ export default function Warehouse({
               operate={operate}
               onDone={() => {
                 setSelected(null);
+                setDetailBoxId("");
                 setPreview(null);
               }}
             />
@@ -851,9 +980,13 @@ export default function Warehouse({
                           <td data-label="操作">
                             <button
                               type="button"
-                              onClick={() => inspectSlot(b.placement)}
+                              onClick={() =>
+                                locationMode === "slot"
+                                  ? inspectSlot(b.placement)
+                                  : setDetailBoxId(b.id)
+                              }
                             >
-                              定位并移出
+                              {locationMode === "slot" ? "定位并移出" : "移出"}
                             </button>
                           </td>
                         </tr>
@@ -873,10 +1006,16 @@ export default function Warehouse({
     </div>
   );
 }
-function ProjectEditor({ project, members, busy, onClose, onSave }) {
+function ProjectEditor({ project, members, busy, placedCount = 0, onClose, onSave }) {
+  const currentMode = modeOf(project);
   const [name, setName] = useState(project.name || ""),
     [description, setDescription] = useState(project.description || ""),
-    [managers, setManagers] = useState(project.managerIds || []);
+    [managers, setManagers] = useState(project.managerIds || []),
+    [locationMode, setLocationMode] = useState(currentMode);
+  const blocked = (option) =>
+    placedCount > 0 &&
+    locationPrecision(option) > locationPrecision(currentMode);
+  const hasBlocked = MODE_ORDER.some(blocked);
   return (
     <form
       className="p-card w-editor"
@@ -885,6 +1024,7 @@ function ProjectEditor({ project, members, busy, onClose, onSave }) {
         onSave({
           name,
           description,
+          locationMode,
           managerIds: managers.filter((id) =>
             members.some((m) => m.id === id && m.role !== "viewer"),
           ),
@@ -918,6 +1058,48 @@ function ProjectEditor({ project, members, busy, onClose, onSave }) {
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
+      </div>
+      <div className="w-field-group">
+        <span className="w-field-label" id="w-location-mode-label">
+          库位精度
+        </span>
+        <p className="w-help">
+          决定安放时记录到哪一级；只影响之后的安放，已安放的记录按新精度展示。
+        </p>
+        <div
+          className="w-mode-options"
+          role="radiogroup"
+          aria-labelledby="w-location-mode-label"
+        >
+          {MODE_ORDER.map((key) => {
+            const meta = MODE_META[key];
+            const disabled = blocked(key);
+            return (
+              <label
+                key={key}
+                className={`w-mode-option${locationMode === key ? " selected" : ""}${disabled ? " disabled" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="locationMode"
+                  value={key}
+                  checked={locationMode === key}
+                  disabled={disabled}
+                  onChange={() => setLocationMode(key)}
+                />
+                <span className="w-mode-body">
+                  <strong>{meta.label}</strong>
+                  <small>{meta.description}</small>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        {hasBlocked && (
+          <p className="w-mode-note" role="note">
+            项目内已有 {placedCount} 盒安放中，请先移出已安放的盒子，再提高库位精度。
+          </p>
+        )}
       </div>
       <div className="w-field-group">
         <span className="w-field-label">项目管理员</span>
@@ -957,7 +1139,7 @@ function ProjectEditor({ project, members, busy, onClose, onSave }) {
     </form>
   );
 }
-function ContainerDesigner({ initial, boxes, busy, onClose, onSave }) {
+function ContainerDesigner({ initial, boxes, busy, precision = "slot", onClose, onSave }) {
   const [name, setName] = useState(initial.name || ""),
     [shelves, setShelves] = useState(
       initial.shelves || [shelf(), shelf(), shelf()],
@@ -1040,7 +1222,9 @@ function ContainerDesigner({ initial, boxes, busy, onClose, onSave }) {
                   <b>{i + 1}F</b>
                   <input
                     aria-label={`第 ${i + 1} 层名称`}
-                    placeholder={`第 ${i + 1} 层`}
+                    placeholder={
+                      precision === "slot" ? `第 ${i + 1} 层` : "如 上半区"
+                    }
                     value={s.name}
                     maxLength={40}
                     onChange={(e) => change(i, "name", e.target.value)}
@@ -1096,6 +1280,7 @@ function ContainerDesigner({ initial, boxes, busy, onClose, onSave }) {
             <Container3D
               container={draft}
               boxes={boxes.filter((b) => b.placement?.containerId === draft.id)}
+              precision={precision}
             />
           ) : (
             <div className="w-empty-preview">填写有效尺寸后显示预览</div>
@@ -1188,6 +1373,67 @@ function ShelfMap({ container, boxes, preview, layer, selected, onSelect }) {
         );
       })}
     </details>
+  );
+}
+function ShelfCapacity({ stats, selectedShelf, preview, onSelect }) {
+  const planned = new Map();
+  (preview || []).forEach((p) => {
+    if (p.shelfId) planned.set(p.shelfId, (planned.get(p.shelfId) || 0) + 1);
+  });
+  return (
+    <section className="p-card w-shelf-stats" aria-label="各层容量">
+      <div className="w-card-head">
+        <h2>层容量</h2>
+      </div>
+      <p className="w-help">
+        选择起始层后，样本盒按顺序填满该层及之后各层；每层容量 = 行 × 列 ×
+        叠。
+      </p>
+      {stats.length ? (
+        <div className="w-shelf-stat-list">
+          {stats.map((s, i) => {
+            const added = planned.get(s.id) || 0;
+            const selected = selectedShelf === s.id;
+            return (
+              <button
+                type="button"
+                key={s.id}
+                className={`w-shelf-stat${selected ? " selected" : ""}`}
+                aria-pressed={selected}
+                onClick={() => onSelect(s.id)}
+              >
+                <span className="w-shelf-stat-head">
+                  <span className="w-shelf-stat-name">
+                    第 {i + 1} 层
+                    {s.name === `第 ${i + 1} 层` ? "" : ` · ${s.name}`}
+                  </span>
+                  <span className="w-shelf-stat-count">
+                    已放 {s.used} / {s.capacity} 盒
+                    {added ? ` · 预览 +${added}` : ""}
+                  </span>
+                </span>
+                <span
+                  className="w-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={s.capacity}
+                  aria-valuenow={s.used}
+                  aria-label={`${s.name} 已放 ${s.used} / ${s.capacity} 盒`}
+                >
+                  <i
+                    style={{
+                      width: `${s.capacity ? Math.min(100, (s.used / s.capacity) * 100) : 0}%`,
+                    }}
+                  />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="w-muted">容器还没有层。</p>
+      )}
+    </section>
   );
 }
 function BoxPlacementDetail({

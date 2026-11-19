@@ -9,7 +9,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { containerSlots, positionKey } from "../shared/warehouse.mjs";
+import { capacity, containerSlots, positionKey } from "../shared/warehouse.mjs";
+
+const PRECISIONS = new Set(["slot", "shelf", "container"]);
+const shelfText = (shelf, index, used) =>
+  `第${index + 1}层 · ${used}/${shelf.rows * shelf.cols * shelf.stacks} 盒`;
 
 export default function Container3D({
   container,
@@ -19,12 +23,18 @@ export default function Container3D({
   onSelect,
   layer = "all",
   onLayerChange,
+  precision = "slot",
+  selectedShelf = "",
+  onSelectShelf,
 }) {
   const host = useRef(),
     commands = useRef(),
     cameraMemory = useRef(),
-    callback = useRef(onSelect);
+    callback = useRef(onSelect),
+    shelfCallback = useRef(onSelectShelf);
   callback.current = onSelect;
+  shelfCallback.current = onSelectShelf;
+  const mode = PRECISIONS.has(precision) ? precision : "slot";
   const [error, setError] = useState(""),
     [opacity, setOpacity] = useState(28),
     [auto, setAuto] = useState(false);
@@ -35,8 +45,10 @@ export default function Container3D({
     boxes: boxes.map((b) => ({ id: b.id, name: b.name, p: b.placement })),
     preview,
     selected,
+    selectedShelf,
     layer,
     opacity,
+    precision: mode,
   });
   useEffect(() => {
     const el = host.current;
@@ -47,7 +59,13 @@ export default function Container3D({
         throw new Error("webgl unavailable");
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
-      setError("此设备无法开启 3D，请使用下方逐层格位图。");
+      setError(
+        mode === "slot"
+          ? "此设备无法开启 3D，请使用下方逐层格位图。"
+          : mode === "shelf"
+            ? "此设备无法开启 3D，请使用下方层容量列表选择起始层。"
+            : "此设备无法开启 3D，可在下方顺序安放面板确认安放。",
+      );
       return;
     }
     setError("");
@@ -55,7 +73,11 @@ export default function Container3D({
     renderer.setClearColor(0x0f1722, 1);
     renderer.domElement.setAttribute(
       "aria-label",
-      "容器三维视图：拖动旋转，滚轮缩放，点击格位选择起点",
+      mode === "slot"
+        ? "容器三维视图：拖动旋转，滚轮缩放，点击格位选择起点"
+        : mode === "shelf"
+          ? "容器三维视图：拖动旋转，双指缩放，点击层选择起始层"
+          : "容器三维视图：拖动旋转，双指缩放",
     );
     renderer.domElement.setAttribute("role", "img");
     el.appendChild(renderer.domElement);
@@ -131,14 +153,22 @@ export default function Container3D({
     scene.add(outline);
     function label(text, x, y, z) {
       const canvas = document.createElement("canvas");
-      canvas.width = 400;
+      const measure = canvas.getContext("2d");
+      const font =
+        '500 30px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+      measure.font = font;
+      const labelWidth = Math.max(
+        240,
+        Math.ceil(measure.measureText(text).width) + 48,
+      );
+      canvas.width = labelWidth;
       canvas.height = 80;
       const ctx = canvas.getContext("2d");
+      ctx.font = font;
       ctx.fillStyle = "#c9d6e4";
-      ctx.font =
-        '500 30px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = "center";
-      ctx.fillText(text, 200, 48);
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, labelWidth / 2, 42);
       const texture = new THREE.CanvasTexture(canvas);
       textures.add(texture);
       const sprite = new THREE.Sprite(
@@ -151,10 +181,12 @@ export default function Container3D({
         ),
       );
       sprite.position.set(x, y, z);
-      sprite.scale.set(2.8, 0.56, 1);
+      const scaleY = 0.56;
+      sprite.scale.set((labelWidth / canvas.height) * scaleY, scaleY, 1);
       scene.add(sprite);
     }
     container.shelves.forEach((s, i) => {
+      if (mode !== "slot") return;
       if (layer !== "all" && layer !== s.id) return;
       const base = bases.get(s.id);
       const shelf = new THREE.Mesh(
@@ -172,7 +204,7 @@ export default function Container3D({
       scene.add(shelf);
       label(`${i + 1}F · ${s.name}`, -width / 2 - 1.3, base + 0.1, 0);
     });
-    label("正面 · 第 1 行", 0, -0.05, depth / 2 + 0.8);
+    if (mode === "slot") label("正面 · 第 1 行", 0, -0.05, depth / 2 + 0.8);
     const grid = new THREE.GridHelper(
       Math.max(width, depth) + 5,
       Math.max(width, depth) + 5,
@@ -185,128 +217,239 @@ export default function Container3D({
     (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach(
       (m) => materials.add(m),
     );
-    const slots = containerSlots(container).filter(
-      (p) => layer === "all" || p.shelfId === layer,
-    );
-    const boxMap = new Map(
-      boxes
-        .filter((b) => b.placement?.containerId === container.id)
-        .map((b) => [positionKey(b.placement), b]),
-    );
-    const previewMap = new Map(
-      preview.map((p, i) => [positionKey(p), { ...p, order: i + 1 }]),
-    );
-    const cube = geo(new THREE.BoxGeometry(0.86, 0.57, 0.86));
-    const freeMat = mat(
-      new THREE.MeshBasicMaterial({
-        color: 0x93a9bd,
-        transparent: true,
-        opacity: 0.018,
-        depthWrite: false,
-      }),
-    );
-    const hits = new THREE.InstancedMesh(cube, freeMat, slots.length);
-    scene.add(hits);
-    const occupiedSlots = slots.filter(
-      (p) =>
-        boxMap.has(positionKey(p)) ||
-        previewMap.has(positionKey(p)) ||
-        positionKey(p) === selected,
-    );
-    const filled = new THREE.InstancedMesh(
-      cube,
-      mat(
-        new THREE.MeshStandardMaterial({
-          roughness: 0.48,
-          metalness: 0.12,
-          transparent: true,
-          opacity: 0.9,
-        }),
-      ),
-      occupiedSlots.length,
-    );
-    scene.add(filled);
-    const dummy = new THREE.Object3D(),
-      linePositions = [];
-    const edge = new THREE.EdgesGeometry(cube);
-    const edgePoints = edge.attributes.position.array;
-    function coords(p) {
-      const s = container.shelves.find((s) => s.id === p.shelfId);
-      return [
-        p.col - (s.cols - 1) / 2,
-        bases.get(p.shelfId) + p.stack * 0.7 + 0.32,
-        (s.rows - 1) / 2 - p.row,
-      ];
-    }
-    slots.forEach((p, i) => {
-      const [x, y, z] = coords(p);
-      dummy.position.set(x, y, z);
-      dummy.updateMatrix();
-      hits.setMatrixAt(i, dummy.matrix);
-      for (let k = 0; k < edgePoints.length; k += 3)
-        linePositions.push(
-          edgePoints[k] + x,
-          edgePoints[k + 1] + y,
-          edgePoints[k + 2] + z,
+
+    // 各层已用数量（shelf / container 精度用）
+    const usedByShelf = new Map();
+    if (mode !== "slot")
+      for (const b of boxes) {
+        if (b.placement?.containerId !== container.id) continue;
+        if (b.placement.shelfId)
+          usedByShelf.set(
+            b.placement.shelfId,
+            (usedByShelf.get(b.placement.shelfId) || 0) + 1,
+          );
+      }
+    let slotHits = null;
+    const shelfHits = [];
+    if (mode === "shelf") {
+      // 按层半透明填充，已用比例越高颜色越深；不渲染格位方块
+      const fillScale = 0.55 + opacity / 100;
+      container.shelves.forEach((s, i) => {
+        if (layer !== "all" && layer !== s.id) return;
+        const base = bases.get(s.id);
+        const shelfCapacity = s.rows * s.cols * s.stacks;
+        const used = usedByShelf.get(s.id) || 0;
+        const planned = preview.filter((p) => p.shelfId === s.id).length;
+        const ratio = shelfCapacity ? Math.min(1, used / shelfCapacity) : 0;
+        const chosen = !!selectedShelf && selectedShelf === s.id;
+        const volumeHeight = s.stacks * 0.7 + 0.06;
+        const color = new THREE.Color(0x3b6e9e).lerp(
+          new THREE.Color(0x22a06b),
+          ratio,
         );
-    });
-    edge.dispose();
-    occupiedSlots.forEach((p, i) => {
-      dummy.position.set(...coords(p));
-      dummy.updateMatrix();
-      filled.setMatrixAt(i, dummy.matrix);
-      filled.setColorAt(
-        i,
-        new THREE.Color(
-          positionKey(p) === selected
-            ? 0x4f8ff7
-            : previewMap.has(positionKey(p))
-              ? 0xd1922e
-              : 0x22a06b,
-        ),
+        if (planned) color.lerp(new THREE.Color(0xd1922e), 0.55);
+        if (chosen) color.set(0x4f8ff7);
+        const fill = new THREE.Mesh(
+          geo(new THREE.BoxGeometry(width, volumeHeight, depth)),
+          mat(
+            new THREE.MeshBasicMaterial({
+              color,
+              transparent: true,
+              opacity:
+                Math.max(0.07, 0.12 + 0.3 * ratio) *
+                Math.min(1.15, fillScale),
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            }),
+          ),
+        );
+        fill.position.y = base + (s.stacks * 0.7) / 2 + 0.02;
+        scene.add(fill);
+        if (chosen) {
+          const highlight = new THREE.LineSegments(
+            geo(new THREE.EdgesGeometry(fill.geometry)),
+            mat(
+              new THREE.LineBasicMaterial({
+                color: 0x8fb8ff,
+                transparent: true,
+                opacity: 0.9,
+              }),
+            ),
+          );
+          highlight.position.copy(fill.position);
+          scene.add(highlight);
+        }
+        label(shelfText(s, i, used), -width / 2 - 1.5, base + 0.2, 0);
+        const hit = new THREE.Mesh(
+          geo(new THREE.BoxGeometry(width * 1.04, volumeHeight + 0.02, depth * 1.04)),
+          mat(
+            new THREE.MeshBasicMaterial({
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+            }),
+          ),
+        );
+        hit.position.copy(fill.position);
+        hit.userData.shelfId = s.id;
+        scene.add(hit);
+        shelfHits.push(hit);
+      });
+    } else if (mode === "container") {
+      // 只显示容器与总量标签，不提供格位/层点选
+      const used = boxes.filter(
+        (b) => b.placement?.containerId === container.id,
+      ).length;
+      label(`已放 ${used} / ${capacity(container)} 盒`, 0, height + 0.55, 0);
+    } else {
+      const slots = containerSlots(container).filter(
+        (p) => layer === "all" || p.shelfId === layer,
       );
-    });
-    hits.instanceMatrix.needsUpdate = true;
-    filled.instanceMatrix.needsUpdate = true;
-    if (filled.instanceColor) filled.instanceColor.needsUpdate = true;
-    const lines = new THREE.LineSegments(
-      geo(
-        new THREE.BufferGeometry().setAttribute(
-          "position",
-          new THREE.Float32BufferAttribute(linePositions, 3),
-        ),
-      ),
-      mat(
-        new THREE.LineBasicMaterial({
-          color: 0x5f7891,
+      const boxMap = new Map(
+        boxes
+          .filter((b) => b.placement?.containerId === container.id)
+          .map((b) => [positionKey(b.placement), b]),
+      );
+      const previewMap = new Map(
+        preview.map((p, i) => [positionKey(p), { ...p, order: i + 1 }]),
+      );
+      const cube = geo(new THREE.BoxGeometry(0.86, 0.57, 0.86));
+      const freeMat = mat(
+        new THREE.MeshBasicMaterial({
+          color: 0x93a9bd,
           transparent: true,
-          opacity: opacity / 100,
+          opacity: 0.018,
           depthWrite: false,
         }),
-      ),
-    );
-    scene.add(lines);
+      );
+      const hits = new THREE.InstancedMesh(cube, freeMat, slots.length);
+      scene.add(hits);
+      slotHits = { hits, slots };
+      const occupiedSlots = slots.filter(
+        (p) =>
+          boxMap.has(positionKey(p)) ||
+          previewMap.has(positionKey(p)) ||
+          positionKey(p) === selected,
+      );
+      const filled = new THREE.InstancedMesh(
+        cube,
+        mat(
+          new THREE.MeshStandardMaterial({
+            roughness: 0.48,
+            metalness: 0.12,
+            transparent: true,
+            opacity: 0.9,
+          }),
+        ),
+        occupiedSlots.length,
+      );
+      scene.add(filled);
+      const dummy = new THREE.Object3D(),
+        linePositions = [];
+      const edge = new THREE.EdgesGeometry(cube);
+      const edgePoints = edge.attributes.position.array;
+      function coords(p) {
+        const s = container.shelves.find((s) => s.id === p.shelfId);
+        return [
+          p.col - (s.cols - 1) / 2,
+          bases.get(p.shelfId) + p.stack * 0.7 + 0.32,
+          (s.rows - 1) / 2 - p.row,
+        ];
+      }
+      slots.forEach((p, i) => {
+        const [x, y, z] = coords(p);
+        dummy.position.set(x, y, z);
+        dummy.updateMatrix();
+        hits.setMatrixAt(i, dummy.matrix);
+        for (let k = 0; k < edgePoints.length; k += 3)
+          linePositions.push(
+            edgePoints[k] + x,
+            edgePoints[k + 1] + y,
+            edgePoints[k + 2] + z,
+          );
+      });
+      edge.dispose();
+      occupiedSlots.forEach((p, i) => {
+        dummy.position.set(...coords(p));
+        dummy.updateMatrix();
+        filled.setMatrixAt(i, dummy.matrix);
+        filled.setColorAt(
+          i,
+          new THREE.Color(
+            positionKey(p) === selected
+              ? 0x4f8ff7
+              : previewMap.has(positionKey(p))
+                ? 0xd1922e
+                : 0x22a06b,
+          ),
+        );
+      });
+      hits.instanceMatrix.needsUpdate = true;
+      filled.instanceMatrix.needsUpdate = true;
+      if (filled.instanceColor) filled.instanceColor.needsUpdate = true;
+      const lines = new THREE.LineSegments(
+        geo(
+          new THREE.BufferGeometry().setAttribute(
+            "position",
+            new THREE.Float32BufferAttribute(linePositions, 3),
+          ),
+        ),
+        mat(
+          new THREE.LineBasicMaterial({
+            color: 0x5f7891,
+            transparent: true,
+            opacity: opacity / 100,
+            depthWrite: false,
+          }),
+        ),
+      );
+      scene.add(lines);
+    }
     const ray = new THREE.Raycaster(),
       mouse = new THREE.Vector2();
-    let down = null;
-    const onDown = (e) => {
-      down = [e.clientX, e.clientY];
+    let down = null,
+      startX = 0,
+      startY = 0;
+    const pointers = new Set();
+    const onCancel = (e) => {
+      pointers.delete(e.pointerId);
+      if (down?.id === e.pointerId) down = null;
     };
     const onUp = (e) => {
-      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5)
-        return;
+      pointers.delete(e.pointerId);
+      if (!down || down.id !== e.pointerId) return;
+      down = null;
+      // 双指缩放时任一手指抬起都不算选择
+      if (pointers.size > 0) return;
+      // 轻点判定：位移 < 6px 才视为点击，拖动旋转不误选
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) >= 6) return;
+      if (mode === "container") return;
       const rect = renderer.domElement.getBoundingClientRect();
       mouse.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         (-(e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       ray.setFromCamera(mouse, camera);
-      const hit = ray.intersectObject(hits)[0];
+      if (mode === "shelf") {
+        const hit = ray.intersectObjects(shelfHits, false)[0];
+        const shelfId = hit?.object?.userData?.shelfId;
+        if (shelfId) shelfCallback.current?.(shelfId);
+        return;
+      }
+      const hit = slotHits ? ray.intersectObject(slotHits.hits)[0] : null;
       if (hit?.instanceId !== undefined)
-        callback.current?.(slots[hit.instanceId]);
+        callback.current?.(slotHits.slots[hit.instanceId]);
     };
-    renderer.domElement.addEventListener("pointerdown", onDown);
+    // 记录按下坐标与指针；位移 < 6px 才算轻点
+    const onPointerDown = (e) => {
+      startX = e.clientX;
+      startY = e.clientY;
+      pointers.add(e.pointerId);
+      down = { id: e.pointerId };
+    };
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("pointerup", onUp);
+    renderer.domElement.addEventListener("pointercancel", onCancel);
     const observer = new ResizeObserver(() => {
       const w = el.clientWidth,
         h = el.clientHeight;
@@ -363,8 +506,9 @@ export default function Container3D({
       cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
-      renderer.domElement.removeEventListener("pointerdown", onDown);
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onUp);
+      renderer.domElement.removeEventListener("pointercancel", onCancel);
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());
@@ -375,11 +519,14 @@ export default function Container3D({
     };
   }, [sceneKey]);
   useEffect(() => commands.current?.auto(auto), [auto, sceneKey]);
+  const selectedShelfName = container.shelves.find(
+    (s) => s.id === selectedShelf,
+  )?.name;
   return (
     <section className="w-3d" aria-label="容器三维视图">
       <div className="w-3d-tools">
         <div className="w-3d-tools-left">
-          {onLayerChange && (
+          {mode === "slot" && onLayerChange && (
             <label className="w-3d-layer">
               <span>显示层</span>
               <select
@@ -395,6 +542,13 @@ export default function Container3D({
                 ))}
               </select>
             </label>
+          )}
+          {mode === "shelf" && (
+            <span className="w-3d-selection" aria-live="polite">
+              {selectedShelf && selectedShelfName
+                ? `已选：${selectedShelfName}`
+                : "点击层选择起始层"}
+            </span>
           )}
         </div>
         <div className="w-3d-buttons" role="group" aria-label="视图操作">
@@ -481,27 +635,37 @@ export default function Container3D({
       <div className="w-3d-footer">
         <span className="w-3d-hint">
           {fallback
-            ? "3D 不可用，请在下方逐层格位图中选择格位"
-            : "拖动旋转 · 滚轮缩放 · 点击格位选择起点"}
+            ? mode === "slot"
+              ? "3D 不可用，请在下方逐层格位图中选择格位"
+              : mode === "shelf"
+                ? "3D 不可用，请在下方层容量列表选择起始层"
+                : "3D 不可用，可在下方顺序安放面板确认安放"
+            : mode === "slot"
+              ? "拖动旋转 · 滚轮缩放 · 点击格位选择起点"
+              : mode === "shelf"
+                ? "拖动旋转 · 双指缩放 · 点击层选择起始层"
+                : "拖动旋转 · 双指缩放"}
         </span>
-        <div className="w-legend">
-          <span>
-            <i className="done" />
-            已安放
-          </span>
-          <span>
-            <i className="planned" />
-            待确认预览
-          </span>
-          <span>
-            <i className="chosen" />
-            选中格位
-          </span>
-        </div>
+        {mode !== "container" && (
+          <div className="w-legend">
+            <span>
+              <i className="done" />
+              {mode === "slot" ? "已安放" : "已用"}
+            </span>
+            <span>
+              <i className="planned" />
+              待确认预览
+            </span>
+            <span>
+              <i className="chosen" />
+              {mode === "slot" ? "选中格位" : "选中层"}
+            </span>
+          </div>
+        )}
         <label className="w-3d-opacity">
-          线框透明度
+          {mode === "shelf" ? "填充透明度" : "线框透明度"}
           <input
-            aria-label="线框透明度"
+            aria-label={mode === "shelf" ? "填充透明度" : "线框透明度"}
             type="range"
             min="5"
             max="60"

@@ -806,7 +806,7 @@ function Workspace({ user, initialTeam }) {
           </span>
         </header>
         <div className="p-focus-body">
-          <App embedded />
+          <App embedded onWarehouse={() => changeTab("warehouse")} />
         </div>
       </div>
     );

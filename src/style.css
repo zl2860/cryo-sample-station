@@ -2560,11 +2560,19 @@ html.app-standalone body {
     background: var(--a-surface);
     border-top: 1px solid var(--a-border);
   }
+  /* 云平台专注模式下多一个「仓库」入口：5 项等分，文字不换行、无横向溢出 */
+  .mobile-nav.has-warehouse {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .mobile-nav button span {
+    white-space: nowrap;
+  }
   .mobile-nav button {
     flex-direction: column;
     justify-content: center;
     gap: 2px;
     height: 56px;
+    padding: 0 2px;
     color: var(--a-text-3);
     font-size: 11px;
     border-radius: 0;
