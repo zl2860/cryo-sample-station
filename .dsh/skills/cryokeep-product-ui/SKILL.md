@@ -21,6 +21,15 @@ They share brand, typography, radii and semantic colors, but not the surface col
 2. The component(s) you will touch, and their CSS section. Do not restyle app
    selectors from `portal.css` or vice versa.
 
+## Related skills
+
+- `ui-baseline` — spacing/hierarchy/typography/motion constraints (UI Skills baseline-ui, adapted).
+- `ui-accessibility` — names, keyboard, focus, dialogs, form errors.
+- `ui-motion` — animation and interaction performance.
+
+For mobile warehouse work: dialogs/bottom sheets instead of long inline panels, sticky footers,
+one primary action per step, `env(safe-area-inset-bottom)`, and keep total page scroll short.
+
 ## Hard rules
 
 - No ALL-CAPS English eyebrows, slogans, marketing adjectives, emoji, `✳`, decorative

@@ -20,6 +20,7 @@ import {
   Copy,
   Check,
   X,
+  Image as ImageIcon,
 } from "lucide-react";
 import App from "./App";
 import {
@@ -937,7 +938,10 @@ function Workspace({ user, initialTeam }) {
               <RefreshCw size={16} />
             </button>
             {canRecord && (
-              <button className="p-primary p-topbar-primary" onClick={startRecording}>
+              <button
+                className={`${tab === "warehouse" ? "p-secondary" : "p-primary"} p-topbar-primary`}
+                onClick={startRecording}
+              >
                 <ScanLine size={16} />
                 开始录入
               </button>
@@ -1168,6 +1172,7 @@ function Workspace({ user, initialTeam }) {
                   operate={operate}
                   initialFilter={invFilter}
                   onStartRecord={canRecord ? startRecording : undefined}
+                  teamId={team.id}
                 />
               )}
               {tab === "warehouse" && (
@@ -1429,6 +1434,43 @@ function Workspace({ user, initialTeam }) {
     </div>
   );
 }
+function labelImageUrl(sample, teamId) {
+  const image = sample?.image;
+  if (!image) return "";
+  if (image.url) return image.url;
+  if (image.id && image.ext && teamId)
+    return `/api/attachments/${teamId}/${image.id}.${image.ext}`;
+  return "";
+}
+function LabelImage({ url, alt }) {
+  const [failed, setFailed] = useState(false);
+  if (failed)
+    return (
+      <p className="p-label-image-error" role="status">
+        图片加载失败
+      </p>
+    );
+  return (
+    <figure className="p-label-image">
+      <figcaption>标签图片</figcaption>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="在新标签页查看原图"
+        aria-label="在新标签页查看标签原图"
+      >
+        <img
+          src={url}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+        />
+      </a>
+    </figure>
+  );
+}
 function SampleTable({ state, samples, onSelect, selectedId }) {
   return (
     <div className="p-table-wrap">
@@ -1453,7 +1495,19 @@ function SampleTable({ state, samples, onSelect, selectedId }) {
                 className={selectedId === s.id ? "p-row-selected" : undefined}
               >
                 <td>
-                  <strong>{s.code || "空标签待核对"}</strong>
+                  <span className="p-sample-code">
+                    <strong>{s.code || "空标签待核对"}</strong>
+                    {s.image && (
+                      <span
+                        className="p-image-flag"
+                        role="img"
+                        aria-label="含标签图片"
+                        title="含标签图片"
+                      >
+                        <ImageIcon size={14} aria-hidden="true" />
+                      </span>
+                    )}
+                  </span>
                 </td>
                 <td>
                   {b?.name}
@@ -1501,6 +1555,7 @@ function Inventory({
   operate,
   initialFilter,
   onStartRecord,
+  teamId,
 }) {
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState(initialFilter || "all"),
@@ -1530,10 +1585,59 @@ function Inventory({
       (state.projects || []).some(
         (p) => p.id === box?.projectId && p.managerIds.includes(userId),
       ));
-  const detailRef = useRef(null);
+  const drawerRef = useRef(null);
+  const triggerRef = useRef(null);
   const filtering = !!query || filter !== "all" || projectFilter !== "all";
+  function closeDetail() {
+    setSelected(null);
+  }
+  function openDetail(id) {
+    triggerRef.current = document.activeElement;
+    setSelected(id);
+  }
   useEffect(() => {
-    if (selected) detailRef.current?.scrollIntoView({ block: "start" });
+    if (!selected) return;
+    const node = drawerRef.current;
+    node?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSelected(null);
+        return;
+      }
+      if (e.key !== "Tab" || !node) return;
+      const items = [
+        ...node.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ];
+      if (!items.length) return;
+      const first = items[0],
+        last = items[items.length - 1];
+      if (
+        e.shiftKey &&
+        (document.activeElement === first || document.activeElement === node)
+      ) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [selected]);
+  useEffect(() => {
+    if (selected) return;
+    const target = triggerRef.current;
+    triggerRef.current = null;
+    if (target && typeof target.focus === "function") target.focus();
   }, [selected]);
   const reset = () => {
     setSearch("");
@@ -1596,27 +1700,51 @@ function Inventory({
         )}
       </div>
       {sample && (
-        <section
-        className="p-card p-detail"
-        key={sample.id}
-        ref={detailRef}
-      >
-          <div className="p-detail-head">
-            <div>
-              <h2>
-                {sample.code || "空标签待核对"}
-                <span className={tagClass(sample.inventoryStatus || "registered")}>
-                  {statuses[sample.inventoryStatus || "registered"]}
-                </span>
-              </h2>
-              <p className="p-page-desc">
-                {box?.name} / {box && slotLabel(sample.slot, box.cols)}
-              </p>
-            </div>
-            <button className="p-secondary" onClick={() => setSelected(null)}>
-              关闭
-            </button>
-          </div>
+        <>
+          <div
+            className="p-drawer-backdrop"
+            aria-hidden="true"
+            onClick={closeDetail}
+          />
+          <section
+            className="p-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="p-sample-detail-title"
+            ref={drawerRef}
+            tabIndex={-1}
+          >
+            <header className="p-drawer-head">
+              <div>
+                <h2 id="p-sample-detail-title">
+                  {sample.code || "空标签待核对"}
+                  <span
+                    className={tagClass(
+                      sample.inventoryStatus || "registered",
+                    )}
+                  >
+                    {statuses[sample.inventoryStatus || "registered"]}
+                  </span>
+                </h2>
+                <p className="p-page-desc">
+                  {box?.name} / {box && slotLabel(sample.slot, box.cols)}
+                </p>
+              </div>
+              <button className="p-secondary" onClick={closeDetail}>
+                关闭
+              </button>
+            </header>
+            <div className="p-drawer-body">
+              {labelImageUrl(sample, teamId) && (
+            <LabelImage
+              url={labelImageUrl(sample, teamId)}
+              alt={
+                sample.code
+                  ? `样本 ${sample.code} 的标签图片`
+                  : "样本标签图片"
+              }
+            />
+          )}
           <div className="p-two p-detail-grid">
             <form
               key={`${box.id}-${box.locationVersion || 0}`}
@@ -1719,8 +1847,10 @@ function Inventory({
                 <p className="p-muted">尚无流转记录。</p>
               )}
             </form>
-          </div>
-        </section>
+              </div>
+            </div>
+          </section>
+        </>
       )}
       <section className="p-card p-flush">
         {matches.length ? (
@@ -1728,7 +1858,7 @@ function Inventory({
             <SampleTable
               state={state}
               samples={matches.slice(page * 30, (page + 1) * 30)}
-              onSelect={setSelected}
+              onSelect={openDetail}
               selectedId={selected}
             />
             <div className="p-pagination">

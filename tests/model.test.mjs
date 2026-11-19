@@ -256,3 +256,104 @@ test("scan gate requires agreement, suppresses stationary tubes and rearms after
   assert.equal(g.observe("C", 6160), null);
   assert.equal(g.observe("C", 6240).code, "C");
 });
+
+test("photo labels need no code, retain image metadata and export the CSV image column", () => {
+  const imageId = "5f0f3a2e-1c2b-4d3e-8f4a-123456789abc";
+  let s = makeBox(1, 3);
+  s = add(s, null, "photo", {
+    image: { id: imageId, ext: "jpg", width: 1280, height: 960 },
+  });
+  assert.equal(s.samples[0].code, null);
+  assert.equal(s.samples[0].source, "photo");
+  assert.deepEqual(s.samples[0].image, {
+    id: imageId,
+    ext: "jpg",
+    width: 1280,
+    height: 960,
+  });
+  // A photo label may also arrive already carrying a recovered code.
+  s = add(s, "  P-001  ", "photo", {
+    image: { id: randomUUID(), ext: "webp" },
+  });
+  assert.equal(s.samples[1].code, "P-001");
+  assert.equal(s.samples[1].image.ext, "webp");
+  s = add(s, null, "blank");
+  const csv = csvText(s, { teamId: "team-csv" });
+  assert.ok(csv.includes('"标签图片"'));
+  assert.ok(csv.includes('"图片"'));
+  assert.ok(csv.includes(`/api/attachments/team-csv/${imageId}.jpg`));
+  assert.match(csv, /空标签待核对/);
+});
+test("image labels keep a recorded url or a pending local attachment", () => {
+  const id = randomUUID(),
+    url = `/api/attachments/team-x/${id}.jpg`;
+  let s = add(makeBox(1, 2), null, "photo", {
+    image: { id, ext: "jpg", url, width: 10, height: 20 },
+  });
+  assert.equal(s.samples[0].image.url, url);
+  assert.ok(csvText(s).includes(url));
+  s = add(s, null, "photo", {
+    image: { localId: "local-attachment-1", width: 40, height: 30 },
+  });
+  assert.equal(s.samples[1].image.localId, "local-attachment-1");
+  const lines = csvText(s, { teamId: "team-x" }).split("\r\n");
+  assert.ok(lines[1].endsWith(`"${url}"`));
+  // Pending local images have no server URL yet, so the column stays empty.
+  assert.ok(lines[2].endsWith(',""'));
+});
+test("editing a photo label keeps the image and records its history", () => {
+  const imageId = randomUUID();
+  let s = add(makeBox(), null, "photo", {
+    image: { id: imageId, ext: "png", width: 64, height: 64 },
+  });
+  const sample = s.samples[0];
+  s = applyOperation(
+    s,
+    op("EDIT_SAMPLE", {
+      boxId: "test-box",
+      sampleId: sample.id,
+      expectedUpdatedAt: sample.updatedAt,
+      code: "P-9",
+    }),
+  );
+  assert.equal(s.samples[0].code, "P-9");
+  assert.equal(s.samples[0].source, "manual");
+  assert.deepEqual(s.samples[0].image, {
+    id: imageId,
+    ext: "png",
+    width: 64,
+    height: 64,
+  });
+  assert.equal(s.samples[0].history[0].source, "photo");
+  const replacement = randomUUID();
+  s = applyOperation(
+    s,
+    op("EDIT_SAMPLE", {
+      boxId: "test-box",
+      sampleId: sample.id,
+      expectedUpdatedAt: s.samples[0].updatedAt,
+      code: "P-9",
+      image: { id: replacement, ext: "webp" },
+    }),
+  );
+  assert.equal(s.samples[0].image.id, replacement);
+  assert.equal(s.samples[0].code, "P-9");
+});
+test("image label shape, extension, dimensions and url are validated", () => {
+  const photo = (image) => () =>
+    add(makeBox(), null, "photo", image ? { image } : {});
+  assert.throws(photo(undefined), /图片/);
+  assert.throws(photo({ ext: "jpg" }), /标签图片/);
+  assert.throws(photo({ id: "x", ext: "gif" }), /格式/);
+  assert.throws(photo({ id: 7, ext: "jpg" }), /标识/);
+  assert.throws(photo({ id: "abc", ext: "jpg", width: "12" }), /尺寸/);
+  assert.throws(
+    photo({ id: "abc", ext: "jpg", url: "javascript:alert(1)" }),
+    /地址/,
+  );
+  // Unknown fields are ignored rather than persisted.
+  const s = add(makeBox(), null, "photo", {
+    image: { id: "abc", ext: "jpg", foo: "bar" },
+  });
+  assert.deepEqual(s.samples[0].image, { id: "abc", ext: "jpg" });
+});

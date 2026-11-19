@@ -1044,3 +1044,693 @@ test("placementHistory keeps from/to shape across coarse modes", () => {
     containerId: "c",
   });
 });
+
+// ---- 库位精度扩展：按行（row）/ 按列（col） ----
+test("row and col location modes are created, ordered between shelf and slot, and legacy/unknown values fall back to slot", () => {
+  let state = emptyState();
+  const run = (data) =>
+    (state = applyOperation(state, op("CREATE_PROJECT", data)));
+  run({ id: "rowP", name: "行项目", locationMode: "row" });
+  run({ id: "colP", name: "列项目", locationMode: "col" });
+  run({ id: "legacy", name: "历史项目" });
+  assert.equal(projectOf(state, "rowP").locationMode, "row");
+  assert.equal(projectOf(state, "colP").locationMode, "col");
+  assert.equal(locationModeOf(projectOf(state, "legacy")), "slot");
+  assert.equal(locationModeOf({ locationMode: "row" }), "row");
+  // 历史数据里不可识别的值按 slot 处理，而不是掉进按冰箱分支。
+  assert.equal(locationModeOf({ locationMode: "fridge" }), "slot");
+  assert.equal(locationModeOf({ locationMode: "" }), "slot");
+  // 精度顺序：slot > row = col > shelf > container。
+  assert.equal(locationPrecision("row"), locationPrecision("col"));
+  assert.ok(locationPrecision("slot") > locationPrecision("row"));
+  assert.ok(locationPrecision("row") > locationPrecision("shelf"));
+  assert.ok(locationPrecision("shelf") > locationPrecision("container"));
+  assert.equal(locationPrecision(undefined), 2);
+  assert.throws(
+    () => run({ id: "bad", name: "坏项目", locationMode: "rows" }),
+    (e) =>
+      e.code === "INVALID" &&
+      /库位精度只能是/.test(e.message) &&
+      /row（按行）/.test(e.message) &&
+      /col（按列）/.test(e.message),
+  );
+  // 更新：row→col 同精度可改；不传精度时保留原值。
+  state = applyOperation(
+    state,
+    op("UPDATE_PROJECT", {
+      projectId: "rowP",
+      expectedVersion: 0,
+      name: "行项目",
+      managerIds: [],
+      locationMode: "col",
+    }),
+  );
+  assert.equal(projectOf(state, "rowP").locationMode, "col");
+  state = applyOperation(
+    state,
+    op("UPDATE_PROJECT", {
+      projectId: "rowP",
+      expectedVersion: 1,
+      name: "行项目",
+      managerIds: [],
+    }),
+  );
+  assert.equal(projectOf(state, "rowP").locationMode, "col");
+});
+test("row mode fills each row by cols×stacks capacity, supports shelfId/shelfId:row starts, and labels the row", () => {
+  let state = modeFixture("row", 12);
+  const c = containerOf(state);
+  const plan = packingPlan(c, state.boxes, boxIds(10), "row", "", "row");
+  assert.equal(plan.length, 10);
+  assert.deepEqual(Object.keys(plan[0]).sort(), [
+    "boxId",
+    "expectedBoxVersion",
+    "row",
+    "shelfId",
+  ]);
+  // 底层每行 2×2=4 盒：8 盒填满两层，顶层每行 3×1=3 盒。
+  assert.deepEqual(
+    plan.map((p) => `${p.shelfId}:${p.row}`),
+    [
+      "l1:0",
+      "l1:0",
+      "l1:0",
+      "l1:0",
+      "l1:1",
+      "l1:1",
+      "l1:1",
+      "l1:1",
+      "l2:0",
+      "l2:0",
+    ],
+  );
+  // startKey 支持 shelfId 与 `shelfId:row`。
+  assert.deepEqual(
+    packingPlan(c, state.boxes, ["b9", "b10"], "row", "l1:1", "row").map(
+      (p) => `${p.shelfId}:${p.row}`,
+    ),
+    ["l1:1", "l1:1"],
+  );
+  assert.deepEqual(
+    packingPlan(c, state.boxes, ["b9", "b10", "b11"], "row", "l2", "row").map(
+      (p) => `${p.shelfId}:${p.row}`,
+    ),
+    ["l2:0", "l2:0", "l2:0"],
+  );
+  assert.throws(
+    () => packingPlan(c, state.boxes, boxIds(4, 9), "row", "l2", "row"),
+    (e) => e.code === "CAPACITY" && /仅剩 3 个空位/.test(e.message),
+  );
+  assert.throws(
+    () => packingPlan(c, state.boxes, ["b1"], "row", "l1:2", "row"),
+    /起始行不存在/,
+  );
+  assert.throws(
+    () => packingPlan(c, state.boxes, ["b1"], "row", "l1:x", "row"),
+    /起始行不存在/,
+  );
+  assert.throws(
+    () => packingPlan(c, state.boxes, ["b1"], "row", "nope", "row"),
+    /起始层不存在/,
+  );
+  // 实际安放：只写 shelfId+row，location/label 按行展示。
+  state = applyOperation(state, packOp(state, ["b1", "b2", "b3", "b4"]));
+  const b1 = boxOf(state, "b1");
+  assert.deepEqual(b1.placement, { containerId: "c", shelfId: "l1", row: 0 });
+  assert.deepEqual(b1.placementHistory[0].to, {
+    containerId: "c",
+    shelfId: "l1",
+    row: 0,
+  });
+  assert.deepEqual(b1.location, {
+    freezer: "冰箱一",
+    rack: "底层",
+    shelf: "第 1 行",
+  });
+  assert.equal(
+    placementLabel(containerOf(state), b1.placement),
+    "冰箱一 / 底层 / 第 1 行",
+  );
+  assert.equal(
+    placementLabel(containerOf(state), b1.placement, "row"),
+    "冰箱一 / 底层 / 第 1 行",
+  );
+  // 下一盒自动进入第 2 行；已放满的行拒绝第 5 盒。
+  assert.equal(
+    packingPlan(containerOf(state), state.boxes, ["b5"], "row", "", "row")[0]
+      .row,
+    1,
+  );
+  const overflow = op("PACK_BOXES", {
+    containerId: "c",
+    expectedVersion: containerOf(state).version,
+    placements: [{ boxId: "b5", shelfId: "l1", row: 0, expectedBoxVersion: 0 }],
+    reason: "核对安放",
+  });
+  assert.throws(
+    () => applyOperation(state, overflow),
+    (e) => e.code === "CAPACITY" && /已放满（容量 4 盒）/.test(e.message),
+  );
+});
+test("col mode fills each column by rows×stacks capacity, supports shelfId/shelfId:col starts, and labels the column", () => {
+  let state = modeFixture("col", 12);
+  const c = containerOf(state);
+  const plan = packingPlan(c, state.boxes, boxIds(10), "col", "", "col");
+  assert.deepEqual(Object.keys(plan[0]).sort(), [
+    "boxId",
+    "col",
+    "expectedBoxVersion",
+    "shelfId",
+  ]);
+  // 底层每列 2×2=4 盒，顶层每列 1×1=1 盒。
+  assert.deepEqual(
+    plan.map((p) => `${p.shelfId}:${p.col}`),
+    [
+      "l1:0",
+      "l1:0",
+      "l1:0",
+      "l1:0",
+      "l1:1",
+      "l1:1",
+      "l1:1",
+      "l1:1",
+      "l2:0",
+      "l2:1",
+    ],
+  );
+  assert.deepEqual(
+    packingPlan(c, state.boxes, ["b9", "b10"], "col", "l2:1", "col").map(
+      (p) => `${p.shelfId}:${p.col}`,
+    ),
+    ["l2:1", "l2:2"],
+  );
+  assert.throws(
+    () => packingPlan(c, state.boxes, boxIds(3, 9), "col", "l2:1", "col"),
+    (e) => e.code === "CAPACITY" && /仅剩 2 个空位/.test(e.message),
+  );
+  assert.throws(
+    () => packingPlan(c, state.boxes, ["b1"], "col", "l2:3", "col"),
+    /起始列不存在/,
+  );
+  state = applyOperation(state, packOp(state, ["b1", "b2", "b3", "b4"]));
+  const b1 = boxOf(state, "b1");
+  assert.deepEqual(b1.placement, { containerId: "c", shelfId: "l1", col: 0 });
+  assert.deepEqual(b1.placementHistory[0].to, {
+    containerId: "c",
+    shelfId: "l1",
+    col: 0,
+  });
+  assert.deepEqual(b1.location, {
+    freezer: "冰箱一",
+    rack: "底层",
+    shelf: "第 1 列",
+  });
+  assert.equal(
+    placementLabel(containerOf(state), b1.placement),
+    "冰箱一 / 底层 / 第 1 列",
+  );
+  assert.equal(
+    placementLabel(containerOf(state), b1.placement, "col"),
+    "冰箱一 / 底层 / 第 1 列",
+  );
+  assert.equal(
+    packingPlan(containerOf(state), state.boxes, ["b5"], "col", "", "col")[0]
+      .col,
+    1,
+  );
+  const overflow = op("PACK_BOXES", {
+    containerId: "c",
+    expectedVersion: containerOf(state).version,
+    placements: [{ boxId: "b5", shelfId: "l1", col: 0, expectedBoxVersion: 0 }],
+    reason: "核对安放",
+  });
+  assert.throws(
+    () => applyOperation(state, overflow),
+    (e) => e.code === "CAPACITY" && /已放满（容量 4 盒）/.test(e.message),
+  );
+});
+test("PACK_BOXES validates row/col fields, ranges, per-row/column capacity, project and versions atomically", () => {
+  let state = modeFixture("row", 12);
+  const packRaw = (placements) =>
+    op("PACK_BOXES", {
+      containerId: "c",
+      expectedVersion: containerOf(state).version,
+      placements,
+      reason: "核对安放",
+    });
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        packRaw([{ boxId: "b1", shelfId: "l1", expectedBoxVersion: 0 }]),
+      ),
+    (e) => e.code === "INVALID" && /请选择样本盒要放入的行/.test(e.message),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        packRaw([
+          { boxId: "b1", shelfId: "l1", row: 2, expectedBoxVersion: 0 },
+        ]),
+      ),
+    (e) => e.code === "CAPACITY" && /目标行超出容器容量/.test(e.message),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        packRaw([
+          { boxId: "b1", shelfId: "nope", row: 0, expectedBoxVersion: 0 },
+        ]),
+      ),
+    /目标层不存在/,
+  );
+  // 批量原子：第二条不合法时整批不写。
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        packRaw([
+          { boxId: "b1", shelfId: "l1", row: 0, expectedBoxVersion: 0 },
+          { boxId: "b2", shelfId: "l1", row: 9, expectedBoxVersion: 0 },
+        ]),
+      ),
+    /目标行超出容器容量/,
+  );
+  assert.ok(state.boxes.every((b) => !b.placement));
+  assert.equal(containerOf(state).version, 0);
+  // 底层每行 2×2=4 盒；第 5 盒进同一行报容量，且不会写入任何 placement。
+  state = applyOperation(
+    state,
+    packRaw(
+      boxIds(4).map((boxId) => ({
+        boxId,
+        shelfId: "l1",
+        row: 0,
+        expectedBoxVersion: 0,
+      })),
+    ),
+  );
+  assert.equal(
+    state.boxes.filter(
+      (b) => b.placement?.shelfId === "l1" && b.placement?.row === 0,
+    ).length,
+    4,
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        packRaw([
+          { boxId: "b5", shelfId: "l1", row: 0, expectedBoxVersion: 0 },
+        ]),
+      ),
+    (e) => e.code === "CAPACITY" && /已放满（容量 4 盒）/.test(e.message),
+  );
+  assert.equal(boxOf(state, "b5").placement, undefined);
+  // 版本冲突与跨项目。
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        packRaw([
+          { boxId: "b1", shelfId: "l1", row: 1, expectedBoxVersion: 0 },
+        ]),
+      ),
+    (e) => e.code === "CONFLICT" && /已更新/.test(e.message),
+  );
+  state = applyOperation(
+    state,
+    op("ASSIGN_BOXES_PROJECT", {
+      projectId: "other",
+      boxes: [{ boxId: "b12", expectedVersion: 1 }],
+    }),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        packRaw([
+          { boxId: "b12", shelfId: "l1", row: 1, expectedBoxVersion: 0 },
+        ]),
+      ),
+    /同一项目/,
+  );
+  // col 模式同样校验字段、列范围与每列容量。
+  let colState = modeFixture("col", 12);
+  const colPackRaw = (placements) =>
+    op("PACK_BOXES", {
+      containerId: "c",
+      expectedVersion: containerOf(colState).version,
+      placements,
+      reason: "核对安放",
+    });
+  assert.throws(
+    () =>
+      applyOperation(
+        colState,
+        colPackRaw([{ boxId: "b1", shelfId: "l1", expectedBoxVersion: 0 }]),
+      ),
+    /请选择样本盒要放入的列/,
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        colState,
+        colPackRaw([
+          { boxId: "b1", shelfId: "l1", col: 2, expectedBoxVersion: 0 },
+        ]),
+      ),
+    /目标列超出容器容量/,
+  );
+  colState = applyOperation(
+    colState,
+    colPackRaw(
+      boxIds(4).map((boxId) => ({
+        boxId,
+        shelfId: "l1",
+        col: 0,
+        expectedBoxVersion: 0,
+      })),
+    ),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        colState,
+        colPackRaw([
+          { boxId: "b5", shelfId: "l1", col: 0, expectedBoxVersion: 0 },
+        ]),
+      ),
+    /已放满（容量 4 盒）/,
+  );
+  colState = applyOperation(
+    colState,
+    colPackRaw([
+      { boxId: "b11", shelfId: "l2", col: 0, expectedBoxVersion: 0 },
+    ]),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        colState,
+        colPackRaw([
+          { boxId: "b12", shelfId: "l2", col: 0, expectedBoxVersion: 0 },
+        ]),
+      ),
+    /已放满（容量 1 盒）/,
+  );
+});
+test("UPDATE_CONTAINER validates existing row/col placements and refreshes labels", () => {
+  let state = modeFixture("row", 8);
+  const packRow = (placements) =>
+    op("PACK_BOXES", {
+      containerId: "c",
+      expectedVersion: containerOf(state).version,
+      placements,
+      reason: "核对安放",
+    });
+  state = applyOperation(
+    state,
+    packRow([
+      { boxId: "b1", shelfId: "l1", row: 0, expectedBoxVersion: 0 },
+      { boxId: "b2", shelfId: "l1", row: 0, expectedBoxVersion: 0 },
+      { boxId: "b3", shelfId: "l1", row: 1, expectedBoxVersion: 0 },
+      { boxId: "b4", shelfId: "l2", row: 0, expectedBoxVersion: 0 },
+    ]),
+  );
+  // 行号必须小于新 rows。
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        op("UPDATE_CONTAINER", {
+          containerId: "c",
+          expectedVersion: 1,
+          name: "冰箱一",
+          shelves: [{ ...shelves[0], rows: 1 }, shelves[1]],
+        }),
+      ),
+    (e) => e.code === "CONFLICT" && /所在的行.*先移出/.test(e.message),
+  );
+  // 每行盒数不能超过新 cols×stacks。
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        op("UPDATE_CONTAINER", {
+          containerId: "c",
+          expectedVersion: 1,
+          name: "冰箱一",
+          shelves: [{ ...shelves[0], cols: 1, stacks: 1 }, shelves[1]],
+        }),
+      ),
+    (e) =>
+      e.code === "CONFLICT" && /第 1 行容量 1 盒小于已放 2 盒/.test(e.message),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        state,
+        op("UPDATE_CONTAINER", {
+          containerId: "c",
+          expectedVersion: 1,
+          name: "冰箱一",
+          shelves: [shelves[1]],
+        }),
+      ),
+    /所在的层.*先移出/,
+  );
+  state = applyOperation(
+    state,
+    op("UPDATE_CONTAINER", {
+      containerId: "c",
+      expectedVersion: 1,
+      name: "冰箱一",
+      shelves: [{ ...shelves[0], name: "上半区" }, shelves[1]],
+    }),
+  );
+  assert.equal(containerOf(state).version, 2);
+  assert.equal(boxOf(state, "b1").location.rack, "上半区");
+  assert.equal(boxOf(state, "b1").location.shelf, "第 1 行");
+  assert.equal(
+    placementLabel(containerOf(state), boxOf(state, "b1").placement, "row"),
+    "冰箱一 / 上半区 / 第 1 行",
+  );
+  // col：列号越界、每列容量、改名刷新位置。
+  let colState = modeFixture("col", 8);
+  const packCol = (placements) =>
+    op("PACK_BOXES", {
+      containerId: "c",
+      expectedVersion: containerOf(colState).version,
+      placements,
+      reason: "核对安放",
+    });
+  colState = applyOperation(
+    colState,
+    packCol([
+      { boxId: "b1", shelfId: "l1", col: 0, expectedBoxVersion: 0 },
+      { boxId: "b2", shelfId: "l1", col: 0, expectedBoxVersion: 0 },
+      { boxId: "b3", shelfId: "l1", col: 1, expectedBoxVersion: 0 },
+    ]),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        colState,
+        op("UPDATE_CONTAINER", {
+          containerId: "c",
+          expectedVersion: 1,
+          name: "冰箱一",
+          shelves: [{ ...shelves[0], cols: 1 }, shelves[1]],
+        }),
+      ),
+    (e) => e.code === "CONFLICT" && /所在的列.*先移出/.test(e.message),
+  );
+  assert.throws(
+    () =>
+      applyOperation(
+        colState,
+        op("UPDATE_CONTAINER", {
+          containerId: "c",
+          expectedVersion: 1,
+          name: "冰箱一",
+          shelves: [{ ...shelves[0], rows: 1, stacks: 1 }, shelves[1]],
+        }),
+      ),
+    (e) =>
+      e.code === "CONFLICT" && /第 1 列容量 1 盒小于已放 2 盒/.test(e.message),
+  );
+  colState = applyOperation(
+    colState,
+    op("UPDATE_CONTAINER", {
+      containerId: "c",
+      expectedVersion: 1,
+      name: "冰箱一",
+      shelves: [{ ...shelves[0], name: "左半区" }, shelves[1]],
+    }),
+  );
+  assert.equal(boxOf(colState, "b1").location.rack, "左半区");
+  assert.equal(boxOf(colState, "b1").location.shelf, "第 1 列");
+});
+test("raising precision to row/col is rejected while boxes are placed; equal-or-lower changes keep placements", () => {
+  // container → shelf / row / col / slot 均属提高精度。
+  let low = modeFixture("container");
+  low = applyOperation(low, packOp(low, ["b1"]));
+  for (const mode of ["shelf", "row", "col", "slot"])
+    assert.throws(
+      () =>
+        applyOperation(
+          low,
+          op("UPDATE_PROJECT", {
+            projectId: "p",
+            expectedVersion: 0,
+            name: "P",
+            managerIds: [],
+            locationMode: mode,
+          }),
+        ),
+      (e) =>
+        e.code === "CONFLICT" &&
+        /请先移出已安放的盒子，再提高库位精度/.test(e.message),
+    );
+  assert.equal(projectOf(low, "p").locationMode, "container");
+  // shelf → row / col / slot 也是提高精度。
+  let shelfState = modeFixture("shelf");
+  shelfState = applyOperation(shelfState, packOp(shelfState, ["b1"]));
+  for (const mode of ["row", "col", "slot"])
+    assert.throws(
+      () =>
+        applyOperation(
+          shelfState,
+          op("UPDATE_PROJECT", {
+            projectId: "p",
+            expectedVersion: 0,
+            name: "P",
+            managerIds: [],
+            locationMode: mode,
+          }),
+        ),
+      /提高库位精度/,
+    );
+  // row → slot 提高；row → col 同精度允许，旧字段保留、location 按实际行展示。
+  let rowState = modeFixture("row");
+  rowState = applyOperation(rowState, packOp(rowState, ["b1"]));
+  assert.throws(
+    () =>
+      applyOperation(
+        rowState,
+        op("UPDATE_PROJECT", {
+          projectId: "p",
+          expectedVersion: 0,
+          name: "P",
+          managerIds: [],
+          locationMode: "slot",
+        }),
+      ),
+    /提高库位精度/,
+  );
+  rowState = applyOperation(
+    rowState,
+    op("UPDATE_PROJECT", {
+      projectId: "p",
+      expectedVersion: 0,
+      name: "P",
+      managerIds: [],
+      locationMode: "col",
+    }),
+  );
+  assert.equal(projectOf(rowState, "p").locationMode, "col");
+  assert.deepEqual(boxOf(rowState, "b1").placement, {
+    containerId: "c",
+    shelfId: "l1",
+    row: 0,
+  });
+  assert.equal(boxOf(rowState, "b1").location.shelf, "第 1 行");
+  // 继续降级到 shelf：允许，旧行字段保留，展示按新精度。
+  rowState = applyOperation(
+    rowState,
+    op("UPDATE_PROJECT", {
+      projectId: "p",
+      expectedVersion: 1,
+      name: "P",
+      managerIds: [],
+      locationMode: "shelf",
+    }),
+  );
+  assert.equal(locationModeOf(projectOf(rowState, "p")), "shelf");
+  assert.deepEqual(boxOf(rowState, "b1").placement, {
+    containerId: "c",
+    shelfId: "l1",
+    row: 0,
+  });
+  assert.deepEqual(boxOf(rowState, "b1").location, {
+    freezer: "冰箱一",
+    rack: "底层",
+    shelf: "",
+  });
+  assert.throws(
+    () =>
+      applyOperation(
+        rowState,
+        op("UPDATE_PROJECT", {
+          projectId: "p",
+          expectedVersion: 2,
+          name: "P",
+          managerIds: [],
+          locationMode: "row",
+        }),
+      ),
+    /提高库位精度/,
+  );
+  // slot → row 属于降级：保留 row/col/stack，location 切到行，标签可按模式展示。
+  let slotState = modeFixture("slot");
+  slotState = applyOperation(slotState, packOp(slotState, ["b1", "b2"]));
+  const placementBefore = structuredClone(boxOf(slotState, "b1").placement);
+  slotState = applyOperation(
+    slotState,
+    op("UPDATE_PROJECT", {
+      projectId: "p",
+      expectedVersion: 0,
+      name: "P",
+      managerIds: [],
+      locationMode: "row",
+    }),
+  );
+  assert.equal(locationModeOf(projectOf(slotState, "p")), "row");
+  assert.deepEqual(boxOf(slotState, "b1").placement, placementBefore);
+  assert.deepEqual(boxOf(slotState, "b1").location, {
+    freezer: "冰箱一",
+    rack: "底层",
+    shelf: "第 1 行",
+  });
+  assert.equal(
+    placementLabel(
+      containerOf(slotState),
+      boxOf(slotState, "b1").placement,
+      "row",
+    ),
+    "冰箱一 / 底层 / 第 1 行",
+  );
+  // 不传 mode 时按 placement 实际字段：旧格位字段仍显示格位标签。
+  assert.equal(
+    placementLabel(containerOf(slotState), boxOf(slotState, "b1").placement),
+    "冰箱一 / 底层 / 行 1 · 列 1 · 叠 1",
+  );
+  // 无安放盒子时 container → row → col → slot 可逐级提高。
+  let empty = modeFixture("container");
+  for (const [index, mode] of ["row", "col", "slot"].entries()) {
+    empty = applyOperation(
+      empty,
+      op("UPDATE_PROJECT", {
+        projectId: "p",
+        expectedVersion: index,
+        name: "P",
+        managerIds: [],
+        locationMode: mode,
+      }),
+    );
+    assert.equal(locationModeOf(projectOf(empty, "p")), mode);
+  }
+});

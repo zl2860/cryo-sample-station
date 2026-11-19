@@ -1,5 +1,5 @@
 import React, { memo, useLayoutEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Image as ImageIcon, Plus } from "lucide-react";
 import { slotLabel } from "../shared/model.mjs";
 import { fitGrid } from "../shared/grid-layout.mjs";
 function BoxGrid({
@@ -73,14 +73,23 @@ function BoxGrid({
               return (
                 <button
                   key={col}
-                  className={`slot ${sample ? (sample.code === null ? "slot-blank" : "slot-filled") : ""} ${isNext ? "slot-next" : ""} ${isCurrent ? "slot-current" : ""} ${matches?.has(index) ? "slot-match" : ""}`}
+                  className={`slot ${sample ? (sample.code === null ? "slot-blank" : "slot-filled") : ""} ${sample?.image ? "slot-photo" : ""} ${isNext ? "slot-next" : ""} ${isCurrent ? "slot-current" : ""} ${matches?.has(index) ? "slot-match" : ""}`}
                   aria-current={isCurrent ? "step" : undefined}
                   onClick={() => onCell?.(sample, index)}
-                  aria-label={`${slotLabel(index, cols)} ${sample ? (sample.code ?? "空标签待核对") : isNext ? "下一格" : "未使用"}`}
-                  title={`${slotLabel(index, cols)} · ${sample ? (sample.code ?? "空标签") : isNext ? "下一格" : "未使用"}`}
+                  aria-label={`${slotLabel(index, cols)} ${sample ? (sample.code ?? (sample.image ? "图片标签待补编号" : "空标签待核对")) : isNext ? "下一格" : "未使用"}`}
+                  title={`${slotLabel(index, cols)} · ${sample ? (sample.code ?? (sample.image ? "图片标签" : "空标签")) : isNext ? "下一格" : "未使用"}`}
                   disabled={!onCell}
                 >
-                  {sample ? (
+                  {sample?.image ? (
+                    sample.code === null ? (
+                      <ImageIcon
+                        className="slot-photo-icon"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span className="slot-number">{index + 1}</span>
+                    )
+                  ) : sample ? (
                     sample.code === null ? (
                       <span>?</span>
                     ) : (

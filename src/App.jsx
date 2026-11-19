@@ -32,6 +32,8 @@ import {
   LoaderCircle,
   Mic,
   Cuboid,
+  Image as ImageIcon,
+  ImagePlus,
 } from "lucide-react";
 import Scanner, { signalSuccess } from "./Scanner";
 import BoxLibrary from "./BoxLibrary";
@@ -48,6 +50,11 @@ import {
   sync,
   backup,
   resolveConflict,
+  saveAttachment,
+  readAttachment,
+  readSampleAttachment,
+  deleteAttachment,
+  attachmentUrl,
 } from "./store";
 import {
   boxSamples,
@@ -73,7 +80,11 @@ const SOURCE = {
   manual: "手动",
   blank: "空标签",
   voice: "语音",
+  photo: "图片",
 };
+// 图片标签没有编号时显示的占位文案；空标签（blank）语义不同，要区分开。
+const sampleCodeTitle = (sample) =>
+  sample.code ?? (sample.image ? "图片标签" : "空标签 · 待补录");
 const formatTime = (t) =>
   new Date(t).toLocaleTimeString("zh-CN", {
     hour: "2-digit",
@@ -117,11 +128,14 @@ function Modal({ title, subtitle, onClose, children, wide = false }) {
       }
     };
     document.addEventListener("keydown", handler);
-    const overflow = document.body.style.overflow;
+    const bodyOverflow = document.body.style.overflow;
+    const rootOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handler);
-      document.body.style.overflow = overflow;
+      document.body.style.overflow = bodyOverflow;
+      document.documentElement.style.overflow = rootOverflow;
       previous?.focus();
     };
   }, []);
@@ -153,7 +167,7 @@ function Modal({ title, subtitle, onClose, children, wide = false }) {
             <X size={20} />
           </button>
         </div>
-        {children}
+        <div className="modal-body">{children}</div>
       </section>
     </div>
   );
@@ -233,7 +247,8 @@ export default function App({ embedded = false, onWarehouse }) {
     owned = active?.ownerDeviceId === prefs.deviceId,
     lastSample = samples.at(-1);
   const filled = state.boxes.filter((b) => b.completedAt).length,
-    blanks = state.samples.filter((s) => s.code === null).length;
+    blanks = state.samples.filter((s) => s.code === null && !s.image).length,
+    imageLabels = state.samples.filter((s) => s.image).length;
   const online = view.status === "online",
     hasConflict = view.status === "conflict",
     canRecognizeText = view.status !== "auth" && !!view.ocr;
@@ -242,19 +257,32 @@ export default function App({ embedded = false, onWarehouse }) {
       .filter((o) => ["ADD_SAMPLE", "EDIT_SAMPLE"].includes(o.type))
       .map((o) => o.data.id || o.data.sampleId),
   );
+  const pendingImages = outbox.filter((o) => o?.data?.image?.localId).length;
   const exportCSV = (box) => {
     const data = box
       ? { ...state, boxes: [box], samples: boxSamples(state, box.id) }
       : state;
     download(
       `CryoKeep-${box?.name || "全部样本"}-${new Date().toISOString().slice(0, 10)}.csv`,
-      csvText(data),
+      csvText(
+        data,
+        workspaceContext()?.team
+          ? { teamId: workspaceContext().team.id }
+          : undefined,
+      ),
       "text/csv;charset=utf-8",
     );
     notify("已导出样本记录（包含本机待同步记录）");
   };
   const openNew = () => setModal({ type: "new" });
-  async function record(code, source, duplicateNote = "", timing = {}, target) {
+  async function record(
+    code,
+    source,
+    duplicateNote = "",
+    timing = {},
+    target,
+    image,
+  ) {
     if (lock.current) return false;
     if (target && (target.boxId !== active?.id || target.slot !== next)) {
       notify("格位已改变，请核对当前坐标后重新录入", "error");
@@ -291,15 +319,37 @@ export default function App({ embedded = false, onWarehouse }) {
     }
     lock.current = true;
     setBusy(true);
+    const sampleId = crypto.randomUUID();
+    let localId = null;
     try {
+      // 图片标签先把图片存进本机附件库，再和样本一起入格；这样断网也有图可看。
+      if (image?.dataUrl) {
+        const saved = await saveAttachment({
+          dataUrl: image.dataUrl,
+          width: image.width,
+          height: image.height,
+          bytes: image.bytes,
+          sampleId,
+        });
+        localId = saved.localId;
+      }
       const started = performance.now();
       await dispatch("ADD_SAMPLE", {
-        id: crypto.randomUUID(),
+        id: sampleId,
         boxId: active.id,
         slot: next,
         code,
         source,
         duplicateNote,
+        ...(localId
+          ? {
+              image: {
+                localId,
+                ...(image.width ? { width: image.width } : {}),
+                ...(image.height ? { height: image.height } : {}),
+              },
+            }
+          : {}),
       });
       addTiming({
         source,
@@ -309,11 +359,15 @@ export default function App({ embedded = false, onWarehouse }) {
       // AudioContext creation/closing can interrupt iOS speech capture.
       signalSuccess(prefs.sound && source !== "voice");
       setManual("");
+      if (source === "photo")
+        notify("图片标签已放入当前格，可在样本详情补录编号");
       if (next === active.rows * active.cols - 1)
         setModal({ type: "full", box: active });
       else setModal(null);
       return true;
     } catch (e) {
+      // 入格失败不保留孤立图片；待确认的重复编号只在弹层里携带 dataUrl，确认时重新保存。
+      if (localId) deleteAttachment(localId);
       if (e.code === "DUPLICATE")
         setModal({
           type: "duplicate",
@@ -321,6 +375,7 @@ export default function App({ embedded = false, onWarehouse }) {
           source,
           target,
           details: e.details,
+          image,
         });
       else notify(e.message, "error");
       return false;
@@ -331,6 +386,23 @@ export default function App({ embedded = false, onWarehouse }) {
         requestAnimationFrame(() => manualInput.current?.focus());
     }
   }
+  const openLabelImage = (image) => {
+    if (
+      !image?.dataUrl ||
+      !active ||
+      !owned ||
+      next === null ||
+      busy ||
+      hasConflict
+    )
+      return;
+    setModal({
+      type: "label-image",
+      image,
+      box: active,
+      slot: next,
+    });
+  };
   const detect = (code, timing) => {
     if (busy || modal) return;
     if (prefs.auto) record(code, "barcode", "", timing);
@@ -471,8 +543,13 @@ export default function App({ embedded = false, onWarehouse }) {
               </button>
             ))}
           </nav>
-          <button className="sidebar-account" onClick={() => setTab("settings")}>
-            <span className="avatar">{prefs.operator?.slice(0, 1) || "我"}</span>
+          <button
+            className="sidebar-account"
+            onClick={() => setTab("settings")}
+          >
+            <span className="avatar">
+              {prefs.operator?.slice(0, 1) || "我"}
+            </span>
             <span className="sidebar-account-name">
               <strong>{prefs.operator || "设置操作人"}</strong>
               <small>{online ? "已连接团队" : "本机录入"}</small>
@@ -536,15 +613,27 @@ export default function App({ embedded = false, onWarehouse }) {
               <button onClick={() => setTab("settings")}>去连接</button>
             </div>
           )}
+          {!!pendingImages && view.error && view.status !== "auth" && (
+            <div className="banner warning" role="status">
+              <CloudUpload size={18} />
+              <span>{view.error}</span>
+              <button onClick={() => sync()}>重试上传</button>
+            </div>
+          )}
           {embedded && tab !== "scan" && (
-            <button className="text-button embedded-back" onClick={() => setTab("scan")}>
+            <button
+              className="text-button embedded-back"
+              onClick={() => setTab("scan")}
+            >
               <ArrowLeft size={16} />
               返回录入
             </button>
           )}
           {tab === "scan" && (
             <div className={`scan-page ${active ? "" : "is-empty"}`}>
-              {embedded && active && <div className="scan-embedded-bar">{boxBar}</div>}
+              {embedded && active && (
+                <div className="scan-embedded-bar">{boxBar}</div>
+              )}
               {!active ? (
                 <section className="empty-state empty-scan">
                   <div className="empty-state-icon">
@@ -571,16 +660,20 @@ export default function App({ embedded = false, onWarehouse }) {
                     <div className="banner warning">
                       <LockKeyhole size={18} />
                       <span>
-                        本盒由 {active.operator} 的设备创建，当前只能查看。请新建自己的样本盒继续录入。
+                        本盒由 {active.operator}{" "}
+                        的设备创建，当前只能查看。请新建自己的样本盒继续录入。
                       </span>
-                      <button onClick={() => setTab("boxes")}>选择其他盒</button>
+                      <button onClick={() => setTab("boxes")}>
+                        选择其他盒
+                      </button>
                     </div>
                   )}
                   {(next === null || active.completedAt) && (
                     <div className="banner">
                       <PackageCheck size={18} />
                       <span>
-                        本盒已录满 {boxTotal} 管。核对实物后新建下一盒，或导出本盒记录。
+                        本盒已录满 {boxTotal}{" "}
+                        管。核对实物后新建下一盒，或导出本盒记录。
                       </span>
                       <button onClick={openNew}>新建下一盒</button>
                     </div>
@@ -589,23 +682,25 @@ export default function App({ embedded = false, onWarehouse }) {
                     <div className="scan-voice-block">
                       <InputModes mode={mode} onChange={setMode} />
                       <div className="voice-workspace">
-                      <VoiceRecorder
-                        key={active?.id || "new"}
-                        box={active}
-                        samples={samples}
-                        next={next}
-                        owned={owned}
-                        blocked={!!modal || hasConflict}
-                        busy={busy}
-                        onRecord={(code, target) =>
-                          record(code, "voice", "", {}, target)
-                        }
-                        onNew={openNew}
-                        onBoxes={() => setTab("boxes")}
-                        initialLanguage={prefs.voiceLang || "zh-CN"}
-                        onLanguageChange={(voiceLang) => setPrefs({ voiceLang })}
-                        onCell={openCell}
-                      />
+                        <VoiceRecorder
+                          key={active?.id || "new"}
+                          box={active}
+                          samples={samples}
+                          next={next}
+                          owned={owned}
+                          blocked={!!modal || hasConflict}
+                          busy={busy}
+                          onRecord={(code, target) =>
+                            record(code, "voice", "", {}, target)
+                          }
+                          onNew={openNew}
+                          onBoxes={() => setTab("boxes")}
+                          initialLanguage={prefs.voiceLang || "zh-CN"}
+                          onLanguageChange={(voiceLang) =>
+                            setPrefs({ voiceLang })
+                          }
+                          onCell={openCell}
+                        />
                       </div>
                     </div>
                   ) : (
@@ -626,6 +721,7 @@ export default function App({ embedded = false, onWarehouse }) {
                                 hasConflict
                               }
                               onDetected={detect}
+                              onLabelImage={openLabelImage}
                               onRecognized={(lines) =>
                                 setModal({
                                   type: "confirm",
@@ -707,6 +803,10 @@ export default function App({ embedded = false, onWarehouse }) {
                                   空标签
                                 </span>
                                 <span>
+                                  <i className="legend-photo" />
+                                  图片标签
+                                </span>
+                                <span>
                                   <i className="legend-next" />
                                   待录
                                 </span>
@@ -744,7 +844,10 @@ export default function App({ embedded = false, onWarehouse }) {
                                 </b>
                               </span>
                               <span>
-                                已记录 <b>{samples.length} / {boxTotal} 管</b>
+                                已记录{" "}
+                                <b>
+                                  {samples.length} / {boxTotal} 管
+                                </b>
                               </span>
                             </div>
                           )}
@@ -781,9 +884,7 @@ export default function App({ embedded = false, onWarehouse }) {
                             <div className="scan-info-last">
                               <span>最近编号</span>
                               <b>
-                                {lastSample
-                                  ? (lastSample.code ?? "空标签 · 待补录")
-                                  : "—"}
+                                {lastSample ? sampleCodeTitle(lastSample) : "—"}
                               </b>
                             </div>
                           </div>
@@ -891,7 +992,6 @@ export default function App({ embedded = false, onWarehouse }) {
                           )}
                         </div>
                       </div>
-
                     </>
                   )}
                 </>
@@ -934,7 +1034,13 @@ export default function App({ embedded = false, onWarehouse }) {
                   label="待补录空标签"
                   value={blanks}
                   unit="管"
-                  note={blanks ? "在样本盒中补录编号" : "无待补录"}
+                  note={
+                    blanks
+                      ? "在样本盒中补录编号"
+                      : imageLabels
+                        ? `另有 ${imageLabels} 管图片标签`
+                        : "无待补录"
+                  }
                   amber={blanks > 0}
                 />
                 <Stat
@@ -976,7 +1082,7 @@ export default function App({ embedded = false, onWarehouse }) {
                     );
                   })}
                   <p className="footnote">
-                    手写编号需核对后入格；空标签计入已占用格位。
+                    手写编号需核对后入格；空标签计入已占用格位；图片标签不识别文字，可在样本详情补录编号。
                   </p>
                 </section>
                 <section className="panel">
@@ -1027,7 +1133,9 @@ export default function App({ embedded = false, onWarehouse }) {
                     <Pill tone="amber">{blanks} 管</Pill>
                   </div>
                   <SampleTable
-                    samples={state.samples.filter((s) => s.code === null)}
+                    samples={state.samples.filter(
+                      (s) => s.code === null && !s.image,
+                    )}
                     state={state}
                     pendingIds={pendingIds}
                     onSelect={(s) =>
@@ -1122,7 +1230,31 @@ export default function App({ embedded = false, onWarehouse }) {
           busy={busy}
           onClose={() => setModal(null)}
           onSave={(note) =>
-            record(modal.code, modal.source, note, {}, modal.target)
+            record(
+              modal.code,
+              modal.source,
+              note,
+              {},
+              modal.target,
+              modal.image,
+            )
+          }
+        />
+      )}
+      {modal?.type === "label-image" && (
+        <LabelImagePreview
+          modal={modal}
+          busy={busy}
+          onClose={() => setModal(null)}
+          onConfirm={(code) =>
+            record(
+              code || null,
+              "photo",
+              "",
+              {},
+              { boxId: modal.box.id, slot: modal.slot },
+              modal.image,
+            )
           }
         />
       )}
@@ -1175,7 +1307,7 @@ export default function App({ embedded = false, onWarehouse }) {
             <span>
               {modal.box.name} · {slotLabel(modal.sample.slot, modal.box.cols)}
             </span>
-            <strong>{modal.sample.code ?? "空标签"}</strong>
+            <strong>{sampleCodeTitle(modal.sample)}</strong>
           </div>
           <p className="modal-copy">
             撤销后，该格位将重新成为下一管的位置。其他样本的位置不会改变。
@@ -1276,7 +1408,7 @@ export default function App({ embedded = false, onWarehouse }) {
               [
                 "02",
                 "识别编号",
-                "条码模式自动识别；文字请切到「文字」，对准后核对再确认入格；空标签点快捷按钮。",
+                "条码模式自动识别；标签本身就是图片时点「上传标签图片」，预览确认后直接入格；文字请切到「文字」模式点「拍摄识别」，核对后确认入格；空标签点快捷按钮。",
               ],
               [
                 "03",
@@ -1364,7 +1496,7 @@ function SampleTable({ samples, state, pendingIds, onSelect }) {
                       onSelect(s);
                     }}
                   >
-                    {s.code ?? "空标签 · 待补录"}
+                    {sampleCodeTitle(s)}
                   </button>
                 </td>
                 <td>
@@ -1617,9 +1749,7 @@ function BoxDetail({
           </span>
           <div>
             <span>样本编号</span>
-            <strong>
-              {selected ? (selected.code ?? "空标签 · 待补录") : "尚未放管"}
-            </strong>
+            <strong>{selected ? sampleCodeTitle(selected) : "尚未放管"}</strong>
           </div>
           {selected && (
             <button className="secondary" onClick={() => onSample(selected)}>
@@ -1645,7 +1775,7 @@ function BoxDetail({
               onClick={() => setSelectedSlot(sample.slot)}
             >
               <span>{slotLabel(sample.slot, box.cols)}</span>
-              <strong>{sample.code ?? "空标签 · 待补录"}</strong>
+              <strong>{sampleCodeTitle(sample)}</strong>
               <ChevronRight size={15} />
             </button>
           ))}
@@ -1653,7 +1783,7 @@ function BoxDetail({
       ) : (
         <p className="box-detail-empty">这个样本盒还没有录入样本。</p>
       )}
-      <div className="box-detail-actions">
+      <div className="modal-actions box-detail-actions">
         <button className="secondary" onClick={onClose}>
           返回样本盒列表
         </button>
@@ -1671,6 +1801,147 @@ function BoxDetail({
     </Modal>
   );
 }
+function LabelImagePreview({ modal, busy, onClose, onConfirm }) {
+  const [code, setCode] = useState("");
+  const { box, slot, image } = modal;
+  return (
+    <Modal
+      title="作为本管标签"
+      subtitle={`${box.name} · ${slotLabel(slot, box.cols)}`}
+      onClose={onClose}
+    >
+      <figure className="label-image-preview">
+        <img src={image.dataUrl} alt="待入格的标签图片预览" />
+      </figure>
+      <p className="modal-copy">
+        确认后这张图片直接作为这一管的标签记录并立即入格，不做文字识别。
+      </p>
+      <label className="field">
+        编号（可选）
+        <input
+          value={code}
+          maxLength={120}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="标签上有编号可填写，留空只保存图片"
+          autoComplete="off"
+          autoCapitalize="off"
+        />
+      </label>
+      <p className="footnote">之后也可以在样本详情里补录编号，图片会保留。</p>
+      <div className="modal-actions">
+        <button className="secondary" onClick={onClose}>
+          取消
+        </button>
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() => onConfirm(code.trim())}
+        >
+          <ImagePlus size={16} />
+          作为本管标签
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function LabelImage({ sample }) {
+  const image = sample.image;
+  const [src, setSrc] = useState("");
+  const [localOnly, setLocalOnly] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setFailed("");
+    if (!image) {
+      setSrc("");
+      return () => {
+        alive = false;
+      };
+    }
+    const resolve = async () => {
+      const remote = attachmentUrl(image, workspaceContext()?.team?.id);
+      if (image.localId) {
+        const record = await readAttachment(image.localId);
+        if (!alive) return;
+        if (record?.dataUrl) {
+          setSrc(record.dataUrl);
+          setLocalOnly(true);
+          return;
+        }
+      }
+      if (remote) {
+        if (!alive) return;
+        setSrc(remote);
+        setLocalOnly(false);
+        return;
+      }
+      const localCopy = await readSampleAttachment(sample.id);
+      if (!alive) return;
+      if (localCopy?.dataUrl) {
+        setSrc(localCopy.dataUrl);
+        setLocalOnly(true);
+        return;
+      }
+      setFailed("标签图片地址缺失，请重新上传");
+    };
+    resolve().catch(() => {
+      if (alive) setFailed("图片加载失败，请稍后重试");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [image?.localId, image?.id, image?.url, sample.id]);
+  if (!image) return null;
+  if (failed)
+    return (
+      <p className="label-image-error" role="status">
+        <CircleAlert size={15} />
+        {failed}
+      </p>
+    );
+  return (
+    <figure className={`sample-label-image ${zoomed ? "is-zoomed" : ""}`}>
+      {src ? (
+        <img
+          src={src}
+          alt="本管标签图片"
+          loading="lazy"
+          decoding="async"
+          onClick={() => setZoomed((open) => !open)}
+          onError={async () => {
+            const localCopy = await readSampleAttachment(sample.id);
+            if (localCopy?.dataUrl && localCopy.dataUrl !== src) {
+              setSrc(localCopy.dataUrl);
+              setLocalOnly(true);
+            } else {
+              setFailed("图片加载失败，请检查网络后重试");
+            }
+          }}
+        />
+      ) : (
+        <p className="label-image-loading" role="status">
+          正在读取标签图片…
+        </p>
+      )}
+      <figcaption>
+        <span>
+          <ImageIcon size={14} />
+          {localOnly ? "图片保存在本机，同步后云端可见" : "标签图片"}
+        </span>
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => setZoomed((open) => !open)}
+        >
+          {zoomed ? "收起图片" : "查看大图"}
+        </button>
+      </figcaption>
+    </figure>
+  );
+}
+
 function ConfirmScan({ modal, busy, onClose, onSave }) {
   const [code, setCode] = useState(modal.code);
   return (
@@ -1787,14 +2058,35 @@ function SampleDetail({ sample, box, owned, onClose, notify }) {
       onClose={onClose}
     >
       <div className="review-sample">
-        <span>{sample.code === null ? "空标签 · 待核对" : "样本编号"}</span>
-        <strong>{sample.code ?? "暂无编号"}</strong>
+        <span>
+          {sample.code === null
+            ? sample.image
+              ? "图片标签 · 未补编号"
+              : "空标签 · 待核对"
+            : "样本编号"}
+        </span>
+        <strong>
+          {sample.code ?? (sample.image ? "图片标签" : "暂无编号")}
+        </strong>
       </div>
+      <LabelImage sample={sample} />
       <dl className="details-list">
         <div>
           <dt>录入方式</dt>
-          <dd>{SOURCE[sample.source]}</dd>
+          <dd>{SOURCE[sample.source] || sample.source}</dd>
         </div>
+        {sample.image && (
+          <div>
+            <dt>标签图片</dt>
+            <dd>
+              {sample.image.id
+                ? "已上传"
+                : sample.image.localId
+                  ? "本机保存，待同步"
+                  : "已保存"}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>操作人</dt>
           <dd>{sample.operator}</dd>
@@ -1822,15 +2114,22 @@ function SampleDetail({ sample, box, owned, onClose, notify }) {
         )}
       </dl>
       {editing && (
-        <label className="field">
-          更正编号
-          <input
-            maxLength={120}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="留空表示空标签"
-          />
-        </label>
+        <>
+          <label className="field">
+            更正编号
+            <input
+              maxLength={120}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="留空表示空标签"
+            />
+          </label>
+          {sample.image && (
+            <p className="footnote">
+              补录编号后图片继续保留，录入方式会变为「手动」。
+            </p>
+          )}
+        </>
       )}
       {sample.history.length > 0 && (
         <p className="footnote">
@@ -1883,6 +2182,9 @@ function SampleDetail({ sample, box, owned, onClose, notify }) {
 }
 function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
   const timings = useTimings();
+  const pendingImages = view.outbox.filter(
+    (op) => op?.data?.image?.localId,
+  ).length;
   const [name, setName] = useState(prefs.operator || ""),
     [token, setToken] = useState(prefs.token || "");
   return (
@@ -1911,9 +2213,7 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
               placeholder="录入记录会保留此姓名"
             />
           </label>
-          <p className="footnote">
-            录入记录与同步记录都会保留此姓名。
-          </p>
+          <p className="footnote">录入记录与同步记录都会保留此姓名。</p>
           {!workspaceContext() && (
             <button className="primary">保存操作人</button>
           )}
@@ -1967,6 +2267,8 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
           </b>
           <span>本机待同步</span>
           <b>{view.outbox.length} 条</b>
+          <span>待上传图片</span>
+          <b>{pendingImages ? `${pendingImages} 张` : "无"}</b>
           <span>文字识别</span>
           <b>{view.ocr ? "已启用" : "未连接"}</b>
           <span>设备编号</span>
@@ -2071,7 +2373,8 @@ function Settings({ prefs, view, notify, onHelp, active, owned, onLocation }) {
           </div>
         </div>
         <p className="footnote">
-          实时摄像头需要 HTTPS 地址，localhost 只能在本机预览；文字识别需要连接团队服务。手机安装与速度记录仅用于本地核对。
+          实时摄像头需要 HTTPS 地址，localhost
+          只能在本机预览；文字识别需要连接团队服务。手机安装与速度记录仅用于本地核对。
         </p>
       </section>
     </div>

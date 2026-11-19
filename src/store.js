@@ -10,6 +10,7 @@ import {
 } from "../shared/local-session.mjs";
 let db,
   disk,
+  attachmentDB,
   serial = Promise.resolve(),
   running = false,
   timer,
@@ -80,6 +81,92 @@ const save = async (next = disk, acknowledged = []) => {
   disk = next;
   emit();
 };
+/* 图片标签附件：单独一个 IndexedDB，避免升级样本日志库版本。
+   样本日志/待同步库（cryokeep-*）与附件库生命周期不同：附件体积大、可单独清理，
+   且旧页面/测试仍按版本 2 打开样本日志库，合并升级会直接触发 VersionError。 */
+const ATTACHMENT_DB = "cryokeep-attachments-v1";
+const openAttachments = async () => {
+  attachmentDB ||= openDB(ATTACHMENT_DB, 1, {
+    upgrade(store) {
+      if (!store.objectStoreNames.contains("attachments")) {
+        const table = store.createObjectStore("attachments", {
+          keyPath: "localId",
+        });
+        table.createIndex("sampleId", "sampleId", { unique: false });
+      }
+    },
+  }).catch((e) => {
+    attachmentDB = undefined;
+    throw new Error(
+      e?.name === "QuotaExceededError"
+        ? "本机存储空间不足，图片无法保存"
+        : "本机附件存储不可用，图片无法保存",
+    );
+  });
+  return attachmentDB;
+};
+export async function saveAttachment({
+  dataUrl,
+  width,
+  height,
+  bytes,
+  sampleId,
+} = {}) {
+  if (
+    typeof dataUrl !== "string" ||
+    !/^data:image\/(jpeg|png|webp);/.test(dataUrl)
+  )
+    throw new Error("图片格式无法保存，请重新选择 JPG、PNG 或 WebP 图片");
+  const store = await openAttachments();
+  const record = {
+    localId: crypto.randomUUID(),
+    dataUrl,
+    width: Number(width) > 0 ? Math.round(Number(width)) : null,
+    height: Number(height) > 0 ? Math.round(Number(height)) : null,
+    bytes: Number(bytes) > 0 ? Math.round(Number(bytes)) : null,
+    sampleId: typeof sampleId === "string" ? sampleId : null,
+    createdAt: new Date().toISOString(),
+  };
+  await store.put("attachments", record);
+  return record;
+}
+export async function readAttachment(localId) {
+  if (!localId) return null;
+  try {
+    const store = await openAttachments();
+    return (await store.get("attachments", localId)) || null;
+  } catch {
+    return null;
+  }
+}
+export async function readSampleAttachment(sampleId) {
+  if (!sampleId) return null;
+  try {
+    const store = await openAttachments();
+    return (
+      (await store.getFromIndex("attachments", "sampleId", sampleId)) || null
+    );
+  } catch {
+    return null;
+  }
+}
+export async function deleteAttachment(localId) {
+  if (!localId) return;
+  try {
+    const store = await openAttachments();
+    await store.delete("attachments", localId);
+  } catch {
+    /* 清理失败不影响录入，附件会作为孤立方保留 */
+  }
+}
+/* 标签图片的显示地址：优先服务端 url，其次本机 dataUrl；都取不到返回空。 */
+export function attachmentUrl(image, teamId) {
+  if (!image) return "";
+  if (typeof image.url === "string" && image.url) return image.url;
+  if (image.id && image.ext && teamId)
+    return `/api/attachments/${teamId}/${image.id}.${image.ext}`;
+  return "";
+}
 const scheduleSync = () => {
   if (syncSoon) return;
   syncSoon = setTimeout(() => {
@@ -294,6 +381,58 @@ export async function request(path, options = {}) {
     options.signal?.removeEventListener("abort", abort);
   }
 }
+/* 提交操作前，先把操作里的本地图片上传成服务端附件。
+   上传成功后立即把 outbox 里的 image 换成 {id,ext,url}，因此重试同步不会重复上传。 */
+async function uploadLabelImage(op) {
+  const localId = op?.data?.image?.localId;
+  if (!localId) return op;
+  const record = await readAttachment(localId);
+  if (!record?.dataUrl) {
+    throw Object.assign(
+      new Error("标签图片已不在本机，请重新拍摄或选择图片后再同步"),
+      { code: "ATTACHMENT_MISSING", attachment: true },
+    );
+  }
+  let uploaded;
+  try {
+    uploaded = await request("/api/attachments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataUrl: record.dataUrl }),
+    });
+  } catch (e) {
+    const error = new Error(`标签图片上传失败：${e.message}`);
+    error.status = e.status;
+    error.code = e.code;
+    error.attachment = true;
+    error.cause = e;
+    throw error;
+  }
+  if (!uploaded?.image?.id) {
+    throw Object.assign(
+      new Error("标签图片上传失败：服务未返回图片编号，请稍后重试"),
+      { status: 502, attachment: true },
+    );
+  }
+  const image = {
+    id: uploaded.image.id,
+    ext: uploaded.image.ext || "jpg",
+    ...(uploaded.image.url ? { url: uploaded.image.url } : {}),
+    ...(record.width ? { width: record.width } : {}),
+    ...(record.height ? { height: record.height } : {}),
+  };
+  const next = { ...op, data: { ...op.data, image } };
+  await locked(async () => {
+    await replaceLocalOperation(db, next);
+    disk = {
+      ...disk,
+      outbox: disk.outbox.map((item) => (item.id === op.id ? next : item)),
+    };
+    view = { ...view, status: "syncing", error: null };
+    emit();
+  });
+  return next;
+}
 export async function sync() {
   if (!disk || running || view.status === "storage-error" || stopped) return;
   running = true;
@@ -301,9 +440,10 @@ export async function sync() {
     const health = await request("/api/health");
     view = { ...view, ocr: health.ocr };
     while (disk.outbox.length) {
-      const op = disk.outbox[0];
+      let op = disk.outbox[0];
       view = { ...view, status: "syncing", error: null };
       emit();
+      op = await uploadLabelImage(op);
       const result = await request("/api/operations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -336,12 +476,15 @@ export async function sync() {
       status:
         e.status === 401 || e.status === 403
           ? "auth"
-          : e.status === 409
+          : e.status === 409 && !e.attachment
             ? "conflict"
             : "offline",
-      error: e.status ? e.message : null,
+      error: e.status || e.attachment ? e.message : null,
       ocr: e.status ? view.ocr : null,
-      conflict: e.status === 409 ? { code: e.code, details: e.details } : null,
+      conflict:
+        e.status === 409 && !e.attachment
+          ? { code: e.code, details: e.details }
+          : null,
     };
     emit();
   } finally {

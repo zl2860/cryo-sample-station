@@ -34,6 +34,61 @@ const hints = new Map([
     ],
   ],
 ]);
+// 图片标签：长边 ≤1280、JPEG 0.8，解码后单张 ≤2 MB（与服务端附件上限一致）。
+const LABEL_MAX_EDGE = 1280;
+const LABEL_MAX_SOURCE = 30 * 1024 * 1024;
+const LABEL_MAX_BYTES = 2 * 1024 * 1024;
+function labelBytes(dataUrl) {
+  const base64 = String(dataUrl).split(",")[1] || "";
+  return Math.ceil((base64.length * 3) / 4);
+}
+async function compressLabelPhoto(photo) {
+  if (!photo.type?.startsWith("image/"))
+    throw new Error("请选择 JPG、PNG 或 WebP 图片，当前文件不是图片");
+  if (photo.size > LABEL_MAX_SOURCE)
+    throw new Error("图片超过 30 MB，请选择小一些的图片或先用相机拍摄");
+  const url = URL.createObjectURL(photo);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.decoding = "async";
+      image.onload = () => resolve(image);
+      image.onerror = () =>
+        reject(new Error("无法读取这张图片，请选择 JPG、PNG 或 WebP 图片"));
+      image.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight)
+      throw new Error("无法读取这张图片，请选择 JPG、PNG 或 WebP 图片");
+    const ratio = Math.min(
+      1,
+      LABEL_MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("当前浏览器无法压缩图片，请换用系统浏览器重试");
+    // JPEG 没有透明通道：先铺白底，避免 PNG 透明区域变成黑色。
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    let dataUrl = "";
+    for (const quality of [0.8, 0.68, 0.55]) {
+      dataUrl = canvas.toDataURL("image/jpeg", quality);
+      if (labelBytes(dataUrl) <= LABEL_MAX_BYTES) break;
+    }
+    if (labelBytes(dataUrl) > LABEL_MAX_BYTES)
+      throw new Error("图片压缩后仍然过大，请换一张更小的图片");
+    return {
+      dataUrl,
+      width: canvas.width,
+      height: canvas.height,
+      bytes: labelBytes(dataUrl),
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 export function signalSuccess(sound = true) {
   navigator.vibrate?.(65);
   if (sound)
@@ -55,6 +110,7 @@ export default function Scanner({
   disabled,
   onDetected,
   onRecognized,
+  onLabelImage,
   ocr,
   onError,
   auto,
@@ -73,6 +129,7 @@ export default function Scanner({
   callbacks.current = {
     onDetected,
     onRecognized,
+    onLabelImage,
     onError,
     disabled,
     mode,
@@ -83,6 +140,7 @@ export default function Scanner({
   const [active, setActive] = useState(false),
     [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false),
+    [busyText, setBusyText] = useState(""),
     [more, setMore] = useState(false),
     [focus, setFocus] = useState({}),
     [error, setError] = useState(""),
@@ -362,49 +420,51 @@ export default function Scanner({
       photo = input.files?.[0];
     input.value = "";
     if (!photo) return;
-    if (textRecognition.current.task) {
-      onError("上一张照片仍在处理，请稍后重新选择");
-      return;
-    }
-    const readPhoto = async () => {
-      try {
-        const bitmap = await createImageBitmap(photo);
-        const c = document.createElement("canvas");
-        const ratio = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
-        c.width = Math.round(bitmap.width * ratio);
-        c.height = Math.round(bitmap.height * ratio);
-        c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
-        bitmap.close();
-        return c;
-      } catch {
-        throw Object.assign(
-          new Error("无法读取照片，请重新拍摄或选择 JPG / PNG 图片"),
-          { captureError: true },
-        );
-      }
-    };
     if (mode === "handwriting") {
+      if (textRecognition.current.task) {
+        onError("上一张照片仍在处理，请稍后重新选择");
+        return;
+      }
+      const readPhoto = async () => {
+        try {
+          const bitmap = await createImageBitmap(photo);
+          const c = document.createElement("canvas");
+          const ratio = Math.min(
+            1,
+            1800 / Math.max(bitmap.width, bitmap.height),
+          );
+          c.width = Math.round(bitmap.width * ratio);
+          c.height = Math.round(bitmap.height * ratio);
+          c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+          bitmap.close();
+          return c;
+        } catch {
+          throw Object.assign(
+            new Error("无法读取照片，请重新拍摄或选择 JPG / PNG 图片"),
+            { captureError: true },
+          );
+        }
+      };
       await recognize(async () => {
         const c = await readPhoto();
         return new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.92));
       }, true);
       return;
     }
+    // 条码/语音等模式的「上传标签图片」：直接把这张图作为本管标签，不做 OCR。
+    if (disabled) return;
+    setBusyText("正在压缩图片…");
     setBusy(true);
     try {
-      const c = await readPhoto();
-      const code = new BrowserMultiFormatReader(hints)
-        .decodeFromCanvas(c)
-        .getText();
-      onDetected(code);
-    } catch (e) {
-      onError(
-        e.captureError
-          ? e.message
-          : "照片中没有识别到条码，请拍清完整条码或手动输入。",
+      const image = await compressLabelPhoto(photo);
+      callbacks.current.onLabelImage?.(image);
+    } catch (err) {
+      callbacks.current.onError?.(
+        err.message || "图片处理失败，请重新选择图片",
       );
     } finally {
       setBusy(false);
+      setBusyText("");
     }
   };
   const captureNow = async () => {
@@ -443,7 +503,7 @@ export default function Scanner({
               {error ||
                 (mode === "handwriting"
                   ? "对准框内编号，识别后核对再确认"
-                  : "条码自动识别，也可切换到「文字」")}
+                  : "条码自动识别；标签是图片时，上传图片直接作为本管标签")}
             </p>
             <button
               className="camera-start primary"
@@ -488,10 +548,10 @@ export default function Scanner({
                 : textFeedback?.text || "将单个编号放在框内，自动识别"}
           </div>
         )}
-        {busy && (!active || mode === "barcode") && (
-          <div className="camera-processing">
+        {busy && mode !== "handwriting" && (!active || mode === "barcode") && (
+          <div className="camera-processing" role="status">
             <LoaderCircle className="spin" />
-            正在识别标签…
+            {busyText || "正在识别标签…"}
           </div>
         )}
       </div>
@@ -524,15 +584,15 @@ export default function Scanner({
           disabled={disabled || busy}
         >
           <ImagePlus size={18} />
-          上传图片
+          {mode === "handwriting" ? "上传图片识别" : "上传标签图片"}
         </button>
       </div>
       <p className="camera-hint">
         {mode === "handwriting"
-          ? "识别后核对编号，确认入格"
+          ? "「拍摄识别」识别编号，核对后确认入格"
           : auto
-            ? "连续扫码，识别后自动入格"
-            : "识别后确认入格"}
+            ? "连续扫码自动入格；图片标签用「上传标签图片」"
+            : "扫码后确认入格；图片标签用「上传标签图片」"}
       </p>
       <div className="device-more">
         <button
@@ -569,7 +629,9 @@ export default function Scanner({
             <div className={`device-row ${focus.locked ? "is-on" : ""}`}>
               <button
                 className="device-button"
-                disabled={!ready || focus.busy || (!focus.canLock && !focus.manual)}
+                disabled={
+                  !ready || focus.busy || (!focus.canLock && !focus.manual)
+                }
                 aria-pressed={!!focus.locked}
                 onClick={() =>
                   focus.manual

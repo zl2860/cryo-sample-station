@@ -37,6 +37,62 @@ const text = (value, name, max = 100) => {
     fail(`${name}不能为空，且不能超过 ${max} 字符`);
   return value.trim();
 };
+const IMAGE_EXTENSIONS = new Set(["jpg", "png", "webp"]);
+// Image label: either a server-uploaded {id,ext} pair or a not-yet-synced
+// local attachment {localId}; url/width/height are optional. Unknown fields
+// are ignored so callers cannot smuggle extra sample state through image.
+export const normalizeImage = (image) => {
+  if (image === undefined || image === null) return null;
+  if (typeof image !== "object" || Array.isArray(image))
+    fail("标签图片信息无效");
+  const result = {};
+  if (image.localId !== undefined && image.localId !== null) {
+    if (
+      typeof image.localId !== "string" ||
+      !image.localId.trim() ||
+      image.localId.length > 120
+    )
+      fail("标签图片标识无效");
+    result.localId = image.localId.trim();
+  }
+  if (image.id !== undefined && image.id !== null) {
+    if (
+      typeof image.id !== "string" ||
+      !/^[A-Za-z0-9_-]{1,80}$/.test(image.id.trim())
+    )
+      fail("标签图片标识无效");
+    result.id = image.id.trim();
+  }
+  if (image.ext !== undefined && image.ext !== null) {
+    const ext = typeof image.ext === "string" ? image.ext.toLowerCase() : "";
+    if (!IMAGE_EXTENSIONS.has(ext)) fail("标签图片格式无效");
+    result.ext = ext;
+  }
+  if (!result.localId && (!result.id || !result.ext))
+    fail("标签图片信息不完整");
+  for (const key of ["width", "height"]) {
+    if (image[key] === undefined || image[key] === null) continue;
+    if (
+      typeof image[key] !== "number" ||
+      !Number.isFinite(image[key]) ||
+      image[key] <= 0 ||
+      image[key] > 100000
+    )
+      fail("标签图片尺寸无效");
+    result[key] = Math.round(image[key]);
+  }
+  if (typeof image.url === "string" && image.url.length <= 500) {
+    if (
+      !/^\/api\/attachments\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_.-]{1,120}$/.test(
+        image.url,
+      ) &&
+      !/^https?:\/\/[^\s"'<>]{1,480}$/.test(image.url)
+    )
+      fail("标签图片地址无效");
+    result.url = image.url;
+  }
+  return result;
+};
 export function applyOperation(input, op) {
   if (!op || typeof op.id !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(op.id))
     fail("操作标识无效");
@@ -128,12 +184,22 @@ export function applyOperation(input, op) {
           { expectedSlot: slot },
         );
       if (
-        !["barcode", "handwriting", "manual", "blank", "voice"].includes(
-          data.source,
-        )
+        ![
+          "barcode",
+          "handwriting",
+          "manual",
+          "blank",
+          "voice",
+          "photo",
+        ].includes(data.source)
       )
         fail("录入方式无效");
-      if ((data.code === null) !== (data.source === "blank"))
+      const image = normalizeImage(data.image);
+      if (data.source === "photo" && !image)
+        fail("图片标签缺少图片，请重新上传", "IMAGE");
+      if (data.code === null && !["blank", "photo"].includes(data.source))
+        fail("空标签与编号类型不一致");
+      if (data.code !== null && data.source === "blank")
         fail("空标签与编号类型不一致");
       text(data.id, "样本标识");
       if (state.samples.some((s) => s.id === data.id))
@@ -145,6 +211,7 @@ export function applyOperation(input, op) {
         slot,
         code: data.code === null ? null : data.code.trim(),
         source: data.source,
+        ...(image ? { image } : {}),
         operator: op.operator,
         deviceId: op.deviceId,
         createdAt: now,
@@ -178,6 +245,7 @@ export function applyOperation(input, op) {
       if (sample.updatedAt !== data.expectedUpdatedAt)
         fail("样本已经被修改，请刷新后核对", "CONFLICT");
       const duplicateOf = checkCode(data.code, sample.id);
+      const image = normalizeImage(data.image);
       sample.history.push({
         code: sample.code,
         source: sample.source,
@@ -186,6 +254,8 @@ export function applyOperation(input, op) {
       });
       sample.code = data.code === null ? null : data.code.trim();
       sample.source = data.code === null ? "blank" : "manual";
+      // Image labels survive later code corrections/replacements.
+      if (image) sample.image = image;
       sample.updatedAt = now;
       sample.duplicateOf = duplicateOf;
       sample.duplicateNote = data.duplicateNote ?? "";
@@ -249,7 +319,9 @@ export function applyOperation(input, op) {
   state.revision++;
   return state;
 }
-export function csvText(state) {
+export function csvText(state, options = {}) {
+  const teamId =
+    typeof options === "string" ? options : (options?.teamId ?? null);
   const headers = [
     "样本编号",
     "标签状态",
@@ -268,7 +340,17 @@ export function csvText(state) {
     "库存状态",
     "项目",
     "容器位置",
+    "标签图片",
   ];
+  // Relative URL when the team is known, otherwise the url recorded on the
+  // sample (server-uploaded images carry it); locally pending images stay empty.
+  const imageUrl = (image) => {
+    if (!image) return "";
+    if (typeof image.url === "string" && image.url) return image.url;
+    if (teamId && image.id && image.ext)
+      return `/api/attachments/${teamId}/${image.id}.${image.ext}`;
+    return "";
+  };
   const protect = (v) => {
     const raw = String(v ?? "");
     const safe = /^[=+\-@\t\r\n]/.test(raw) ? `'${raw}` : raw;
@@ -293,6 +375,7 @@ export function csvText(state) {
             manual: "手动",
             voice: "语音确认",
             blank: "空标签",
+            photo: "图片",
           }[s.source],
           s.operator,
           s.createdAt,
@@ -316,6 +399,7 @@ export function csvText(state) {
             ),
             b.placement,
           ),
+          imageUrl(s.image),
         ];
       }),
     ]

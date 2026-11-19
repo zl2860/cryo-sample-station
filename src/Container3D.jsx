@@ -1,19 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import {
-  Pause,
-  Play,
-  RotateCcw,
-  RotateCw,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import { Pause, Play, ZoomIn, ZoomOut } from "lucide-react";
 import { capacity, containerSlots, positionKey } from "../shared/warehouse.mjs";
 
-const PRECISIONS = new Set(["slot", "shelf", "container"]);
+const PRECISIONS = new Set(["slot", "row", "col", "shelf", "container"]);
+const LINE_MODES = new Set(["row", "col"]);
 const shelfText = (shelf, index, used) =>
   `第${index + 1}层 · ${used}/${shelf.rows * shelf.cols * shelf.stacks} 盒`;
+const layerText = (shelf, index) =>
+  `第${index + 1}层${shelf.name && shelf.name !== `第 ${index + 1} 层` ? ` · ${shelf.name}` : ""}`;
 
 export default function Container3D({
   container,
@@ -26,14 +22,22 @@ export default function Container3D({
   precision = "slot",
   selectedShelf = "",
   onSelectShelf,
+  selectedRow = null,
+  selectedCol = null,
+  onSelectRow,
+  onSelectCol,
 }) {
   const host = useRef(),
     commands = useRef(),
     cameraMemory = useRef(),
     callback = useRef(onSelect),
-    shelfCallback = useRef(onSelectShelf);
+    shelfCallback = useRef(onSelectShelf),
+    rowCallback = useRef(onSelectRow),
+    colCallback = useRef(onSelectCol);
   callback.current = onSelect;
   shelfCallback.current = onSelectShelf;
+  rowCallback.current = onSelectRow;
+  colCallback.current = onSelectCol;
   const mode = PRECISIONS.has(precision) ? precision : "slot";
   const [error, setError] = useState(""),
     [opacity, setOpacity] = useState(28),
@@ -46,6 +50,8 @@ export default function Container3D({
     preview,
     selected,
     selectedShelf,
+    selectedRow,
+    selectedCol,
     layer,
     opacity,
     precision: mode,
@@ -62,9 +68,13 @@ export default function Container3D({
       setError(
         mode === "slot"
           ? "此设备无法开启 3D，请使用下方逐层格位图。"
-          : mode === "shelf"
-            ? "此设备无法开启 3D，请使用下方层容量列表选择起始层。"
-            : "此设备无法开启 3D，可在下方顺序安放面板确认安放。",
+          : mode === "row"
+            ? "此设备无法开启 3D，请在顺序安放第 2 步的层/行列表中选择起点。"
+            : mode === "col"
+              ? "此设备无法开启 3D，请在顺序安放第 2 步的层/列列表中选择起点。"
+              : mode === "shelf"
+                ? "此设备无法开启 3D，请使用下方层容量列表选择起始层。"
+                : "此设备无法开启 3D，可在下方顺序安放面板确认安放。",
       );
       return;
     }
@@ -75,9 +85,13 @@ export default function Container3D({
       "aria-label",
       mode === "slot"
         ? "容器三维视图：拖动旋转，滚轮缩放，点击格位选择起点"
-        : mode === "shelf"
-          ? "容器三维视图：拖动旋转，双指缩放，点击层选择起始层"
-          : "容器三维视图：拖动旋转，双指缩放",
+        : mode === "row"
+          ? "容器三维视图：拖动旋转，双指缩放，点击行选择起始行"
+          : mode === "col"
+            ? "容器三维视图：拖动旋转，双指缩放，点击列选择起始列"
+            : mode === "shelf"
+              ? "容器三维视图：拖动旋转，双指缩放，点击层选择起始层"
+              : "容器三维视图：拖动旋转，双指缩放",
     );
     renderer.domElement.setAttribute("role", "img");
     el.appendChild(renderer.domElement);
@@ -151,14 +165,16 @@ export default function Container3D({
     );
     outline.position.copy(shell.position);
     scene.add(outline);
-    function label(text, x, y, z) {
+    function label(text, x, y, z, options = {}) {
+      const scaleY = options.scale || 0.56;
+      const minWidth = options.minWidth || 240;
       const canvas = document.createElement("canvas");
       const measure = canvas.getContext("2d");
       const font =
         '500 30px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
       measure.font = font;
       const labelWidth = Math.max(
-        240,
+        minWidth,
         Math.ceil(measure.measureText(text).width) + 48,
       );
       canvas.width = labelWidth;
@@ -181,10 +197,75 @@ export default function Container3D({
         ),
       );
       sprite.position.set(x, y, z);
-      const scaleY = 0.56;
       sprite.scale.set((labelWidth / canvas.height) * scaleY, scaleY, 1);
       scene.add(sprite);
     }
+    // 正面门：门框 + 半透明门板 + 竖条把手，略在正面外侧，旋转后仍能辨认正反
+    const doorZ = depth / 2 + 0.05;
+    const doorWidth = width * 0.94;
+    const doorHeight = height * 0.9;
+    const doorPanel = new THREE.Mesh(
+      geo(new THREE.BoxGeometry(doorWidth, doorHeight, 0.03)),
+      mat(
+        new THREE.MeshBasicMaterial({
+          color: 0xa9bccd,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    doorPanel.position.set(0, height / 2, doorZ);
+    scene.add(doorPanel);
+    const frameMat = mat(
+      new THREE.MeshBasicMaterial({
+        color: 0xd7e2ee,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      }),
+    );
+    const frameBar = 0.09;
+    [
+      [doorWidth, frameBar, 0, height / 2 + doorHeight / 2, doorZ + 0.02],
+      [doorWidth, frameBar, 0, height / 2 - doorHeight / 2, doorZ + 0.02],
+      [frameBar, doorHeight, -doorWidth / 2, height / 2, doorZ + 0.02],
+      [frameBar, doorHeight, doorWidth / 2, height / 2, doorZ + 0.02],
+    ].forEach(([w, h, x, y, z]) => {
+      const bar = new THREE.Mesh(
+        geo(new THREE.BoxGeometry(w, h, 0.06)),
+        frameMat,
+      );
+      bar.position.set(x, y, z);
+      scene.add(bar);
+    });
+    // 门把手：细长竖条，位于门右侧
+    const handle = new THREE.Mesh(
+      geo(new THREE.BoxGeometry(0.06, doorHeight * 0.3, 0.06)),
+      mat(
+        new THREE.MeshBasicMaterial({
+          color: 0xe6eef7,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        }),
+      ),
+    );
+    handle.position.set(doorWidth / 2 - 0.18, height / 2, doorZ + 0.06);
+    scene.add(handle);
+    // 底面方向标识：前（门）与门对应，左右方向在 3D 空间里直接可见
+    const directionLabel = { scale: 0.62, minWidth: 160 };
+    label(
+      mode === "slot" ? "前（门）· 第 1 行" : "前（门）",
+      0,
+      0.02,
+      depth / 2 + 1.25,
+      directionLabel,
+    );
+    label("后", 0, 0.02, -depth / 2 - 1.25, directionLabel);
+    label("左", -width / 2 - 1.55, 0.02, 0, directionLabel);
+    label("右", width / 2 + 1.55, 0.02, 0, directionLabel);
     container.shelves.forEach((s, i) => {
       if (mode !== "slot") return;
       if (layer !== "all" && layer !== s.id) return;
@@ -204,7 +285,6 @@ export default function Container3D({
       scene.add(shelf);
       label(`${i + 1}F · ${s.name}`, -width / 2 - 1.3, base + 0.1, 0);
     });
-    if (mode === "slot") label("正面 · 第 1 行", 0, -0.05, depth / 2 + 0.8);
     const grid = new THREE.GridHelper(
       Math.max(width, depth) + 5,
       Math.max(width, depth) + 5,
@@ -231,7 +311,125 @@ export default function Container3D({
       }
     let slotHits = null;
     const shelfHits = [];
-    if (mode === "shelf") {
+    const lineHits = [];
+    if (LINE_MODES.has(mode)) {
+      // 按行/按列：层内绘制可点选的条带，颜色表示已用比例，选中高亮。
+      const isRow = mode === "row";
+      const fillScale = 0.55 + opacity / 100;
+      container.shelves.forEach((s, i) => {
+        if (layer !== "all" && layer !== s.id) return;
+        const base = bases.get(s.id);
+        const count = isRow ? s.rows : s.cols;
+        const lineCapacity = isRow ? s.cols * s.stacks : s.rows * s.stacks;
+        const used = new Map(),
+          planned = new Map();
+        for (const b of boxes) {
+          if (b.placement?.containerId !== container.id) continue;
+          if (b.placement.shelfId !== s.id) continue;
+          const index = isRow ? b.placement.row : b.placement.col;
+          if (Number.isInteger(index))
+            used.set(index, (used.get(index) || 0) + 1);
+        }
+        for (const p of preview) {
+          if (p.shelfId !== s.id) continue;
+          const index = isRow ? p.row : p.col;
+          if (Number.isInteger(index))
+            planned.set(index, (planned.get(index) || 0) + 1);
+        }
+        const bandHeight = s.stacks * 0.7 + 0.06;
+        const y = base + (s.stacks * 0.7) / 2 + 0.02;
+        for (let index = 0; index < count; index++) {
+          const usedCount = used.get(index) || 0;
+          const plannedCount = planned.get(index) || 0;
+          const chosen = isRow
+            ? selectedShelf === s.id && selectedRow === index
+            : selectedShelf === s.id && selectedCol === index;
+          const ratio = lineCapacity
+            ? Math.min(1, usedCount / lineCapacity)
+            : 0;
+          const color = new THREE.Color(0x3b6e9e).lerp(
+            new THREE.Color(0x22a06b),
+            ratio,
+          );
+          if (plannedCount) color.lerp(new THREE.Color(0xd1922e), 0.55);
+          if (chosen) color.set(0x4f8ff7);
+          const geometry = isRow
+            ? new THREE.BoxGeometry(width, bandHeight, 0.94)
+            : new THREE.BoxGeometry(0.94, bandHeight, depth);
+          const fill = new THREE.Mesh(
+            geo(geometry),
+            mat(
+              new THREE.MeshBasicMaterial({
+                color,
+                transparent: true,
+                opacity:
+                  Math.max(0.07, 0.12 + 0.3 * ratio) *
+                  Math.min(1.15, fillScale),
+                depthWrite: false,
+                side: THREE.DoubleSide,
+              }),
+            ),
+          );
+          fill.position.y = y;
+          if (isRow) fill.position.z = (s.rows - 1) / 2 - index;
+          else fill.position.x = index - (s.cols - 1) / 2;
+          scene.add(fill);
+          if (chosen) {
+            const highlight = new THREE.LineSegments(
+              geo(new THREE.EdgesGeometry(fill.geometry)),
+              mat(
+                new THREE.LineBasicMaterial({
+                  color: 0x8fb8ff,
+                  transparent: true,
+                  opacity: 0.9,
+                }),
+              ),
+            );
+            highlight.position.copy(fill.position);
+            scene.add(highlight);
+          }
+          // 仅标注有占用 / 预览 / 选中的条带，避免空容器上文字堆叠
+          if (usedCount || plannedCount || chosen) {
+            if (isRow) {
+              label(
+                `行${index + 1} · ${usedCount}/${lineCapacity}`,
+                -width / 2 - 1.35,
+                base + 0.18,
+                fill.position.z,
+                { scale: 0.32, minWidth: 96 },
+              );
+            } else {
+              label(
+                `列${index + 1} · ${usedCount}/${lineCapacity}`,
+                fill.position.x,
+                base + 0.14,
+                depth / 2 + 1.05,
+                { scale: 0.32, minWidth: 96 },
+              );
+            }
+          }
+          const hit = new THREE.Mesh(
+            geo(
+              isRow
+                ? new THREE.BoxGeometry(width * 1.02, bandHeight + 0.02, 0.98)
+                : new THREE.BoxGeometry(0.98, bandHeight + 0.02, depth * 1.02),
+            ),
+            mat(
+              new THREE.MeshBasicMaterial({
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+              }),
+            ),
+          );
+          hit.position.copy(fill.position);
+          hit.userData.shelfId = s.id;
+          hit.userData.index = index;
+          scene.add(hit);
+          lineHits.push(hit);
+        }
+      });
+    } else if (mode === "shelf") {
       // 按层半透明填充，已用比例越高颜色越深；不渲染格位方块
       const fillScale = 0.55 + opacity / 100;
       container.shelves.forEach((s, i) => {
@@ -430,6 +628,16 @@ export default function Container3D({
         (-(e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       ray.setFromCamera(mouse, camera);
+      if (LINE_MODES.has(mode)) {
+        const hit = ray.intersectObjects(lineHits, false)[0];
+        const shelfId = hit?.object?.userData?.shelfId;
+        const index = hit?.object?.userData?.index;
+        if (shelfId !== undefined && index !== undefined) {
+          if (mode === "row") rowCallback.current?.(shelfId, index);
+          else colCallback.current?.(shelfId, index);
+        }
+        return;
+      }
       if (mode === "shelf") {
         const hit = ray.intersectObjects(shelfHits, false)[0];
         const shelfId = hit?.object?.userData?.shelfId;
@@ -462,17 +670,13 @@ export default function Container3D({
       auto(value) {
         controls.autoRotate = value;
       },
-      view(mode) {
+      reset() {
         controls.target.copy(center);
-        if (mode === "front") camera.position.set(0, center.y, distance * 1.4);
-        else if (mode === "top")
-          camera.position.set(0, center.y + distance * 1.4, 0.01);
-        else
-          camera.position.set(
-            distance * 0.9,
-            center.y + distance * 0.55,
-            distance * 1.1,
-          );
+        camera.position.set(
+          distance * 0.9,
+          center.y + distance * 0.55,
+          distance * 1.1,
+        );
         controls.update();
       },
       zoom(factor) {
@@ -481,12 +685,6 @@ export default function Container3D({
           .sub(controls.target)
           .multiplyScalar(factor);
         camera.position.copy(controls.target).add(delta);
-        controls.update();
-      },
-      rotate(angle) {
-        const offset = camera.position.clone().sub(controls.target);
-        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
-        camera.position.copy(controls.target).add(offset);
         controls.update();
       },
     };
@@ -526,12 +724,16 @@ export default function Container3D({
     selectedShelfIndex >= 0 ? container.shelves[selectedShelfIndex] : null;
   // 层名允许重复，选中态带上层序号避免歧义
   const selectedShelfLabel = selectedShelfLayer
-    ? `第 ${selectedShelfIndex + 1} 层${
-        selectedShelfLayer.name === `第 ${selectedShelfIndex + 1} 层`
-          ? ""
-          : ` · ${selectedShelfLayer.name}`
-      }`
+    ? layerText(selectedShelfLayer, selectedShelfIndex)
     : "";
+  const lineLabel =
+    mode === "row"
+      ? selectedShelfLayer && Number.isInteger(selectedRow)
+        ? `已选：${selectedShelfLabel} · 第 ${selectedRow + 1} 行`
+        : "点击行条带选择起始行"
+      : selectedShelfLayer && Number.isInteger(selectedCol)
+        ? `已选：${selectedShelfLabel} · 第 ${selectedCol + 1} 列`
+        : "点击列条带选择起始列";
   return (
     <section className="w-3d" aria-label="容器三维视图">
       <div className="w-3d-tools">
@@ -558,42 +760,13 @@ export default function Container3D({
               {selectedShelf ? `已选：${selectedShelfLabel}` : "点击层选择起始层"}
             </span>
           )}
+          {LINE_MODES.has(mode) && (
+            <span className="w-3d-selection" aria-live="polite">
+              {lineLabel}
+            </span>
+          )}
         </div>
         <div className="w-3d-buttons" role="group" aria-label="视图操作">
-          <button
-            type="button"
-            disabled={fallback}
-            onClick={() => commands.current?.rotate(-Math.PI / 4)}
-            aria-label="向左旋转 45 度"
-            title="向左旋转 45 度"
-          >
-            <RotateCcw size={15} />
-            左转
-          </button>
-          <button
-            type="button"
-            disabled={fallback}
-            onClick={() => commands.current?.rotate(Math.PI / 4)}
-            aria-label="向右旋转 45 度"
-            title="向右旋转 45 度"
-          >
-            <RotateCw size={15} />
-            右转
-          </button>
-          <button
-            type="button"
-            disabled={fallback}
-            onClick={() => commands.current?.view("front")}
-          >
-            正面
-          </button>
-          <button
-            type="button"
-            disabled={fallback}
-            onClick={() => commands.current?.view("top")}
-          >
-            俯视
-          </button>
           <button
             type="button"
             disabled={fallback}
@@ -617,7 +790,7 @@ export default function Container3D({
           <button
             type="button"
             disabled={fallback}
-            onClick={() => commands.current?.view("reset")}
+            onClick={() => commands.current?.reset()}
           >
             复位
           </button>
@@ -645,14 +818,22 @@ export default function Container3D({
           {fallback
             ? mode === "slot"
               ? "3D 不可用，请在下方逐层格位图中选择格位"
-              : mode === "shelf"
-                ? "3D 不可用，请在下方层容量列表选择起始层"
-                : "3D 不可用，可在下方顺序安放面板确认安放"
+              : mode === "row"
+                ? "3D 不可用，请在「顺序安放」第 2 步的层/行列表选择起点"
+                : mode === "col"
+                  ? "3D 不可用，请在「顺序安放」第 2 步的层/列列表选择起点"
+                  : mode === "shelf"
+                    ? "3D 不可用，请在下方层容量列表选择起始层"
+                    : "3D 不可用，可在下方顺序安放面板确认安放"
             : mode === "slot"
               ? "拖动旋转 · 滚轮缩放 · 点击格位选择起点"
-              : mode === "shelf"
-                ? "拖动旋转 · 双指缩放 · 点击层选择起始层"
-                : "拖动旋转 · 双指缩放"}
+              : mode === "row"
+                ? "拖动旋转 · 双指缩放 · 点击行选择起始行"
+                : mode === "col"
+                  ? "拖动旋转 · 双指缩放 · 点击列选择起始列"
+                  : mode === "shelf"
+                    ? "拖动旋转 · 双指缩放 · 点击层选择起始层"
+                    : "拖动旋转 · 双指缩放"}
         </span>
         {mode !== "container" && (
           <div className="w-legend">
@@ -666,14 +847,24 @@ export default function Container3D({
             </span>
             <span>
               <i className="chosen" />
-              {mode === "slot" ? "选中格位" : "选中层"}
+              {mode === "slot"
+                ? "选中格位"
+                : mode === "row" || mode === "col"
+                  ? "选中行列"
+                  : "选中层"}
             </span>
           </div>
         )}
         <label className="w-3d-opacity">
-          {mode === "shelf" ? "填充透明度" : "线框透明度"}
+          {mode === "slot" || mode === "container"
+            ? "线框透明度"
+            : "填充透明度"}
           <input
-            aria-label={mode === "shelf" ? "填充透明度" : "线框透明度"}
+            aria-label={
+              mode === "slot" || mode === "container"
+                ? "线框透明度"
+                : "填充透明度"
+            }
             type="range"
             min="5"
             max="60"

@@ -58,7 +58,15 @@
 - 基准字号 15px；主操作按钮高度 48px；次要操作 40px；底部导航 56px。
 - 保留深色理由是冷库环境与相机取景，不是为了“科技感”。
 
-### 2.3 通用
+### 2.3 弹层与动效
+
+- 手机端编辑类操作一律用弹层：底部 sheet（中等内容）或全屏 sheet（表单/向导），高度 70–92dvh，内部滚动，底部按钮 fixed/sticky 并适配 `env(safe-area-inset-bottom)`。
+- 弹层必须有：遮罩点击关闭（有未保存修改时二次确认）、Escape 关闭、打开时锁定页面滚动、关闭后焦点回到触发按钮、`aria-modal` 与可访问名称。
+- 动效只动 `transform`/`opacity`，进入 ≤200ms、ease-out；尊重 `prefers-reduced-motion`；不新增装饰性动画。
+- 固定层级：页面 1 / sticky 20 / 抽屉 100 / 弹层 200 / toast 300；不写随意 z-index。
+- 错误信息出现在操作发生处（弹层内按钮上方或就近字段），全局 toast 只作补充。
+
+### 2.4 通用
 
 - 只使用 `lucide-react` 图标，尺寸 16/18/20，不混用符号、emoji、✳。
 - 状态色必须配文字，不能只靠颜色。
@@ -111,7 +119,9 @@
 - 「归集已有样本盒」「添加容器」为主/次按钮。
 - 容器卡片：名称、层数、已用/总盒位、进度条（2px 高，`--primary`），点击进入 3D 视图。
 - 3D 画布允许深色底，但外层面板是浅色卡片，工具条放在画布上方，按钮为文字按钮。
-- 库位精度：项目可选「按格位 / 按层区 / 按冰箱」，安放面板与 3D 交互随精度切换；手机端 3D 支持轻点选层/格位、拖动旋转、双指缩放。详见 [docs/WAREHOUSE-GRANULARITY.md](docs/WAREHOUSE-GRANULARITY.md)。
+- 库位精度：项目可选「按格位 / 按行 / 按列 / 按层区 / 按冰箱」，安放面板与 3D 交互随精度切换；手机端 3D 支持轻点选层/格位，拖动旋转、双指缩放。详见 [docs/WAREHOUSE-GRANULARITY.md](docs/WAREHOUSE-GRANULARITY.md) 与 [docs/WAREHOUSE-MOBILE-SHEETS.md](docs/WAREHOUSE-MOBILE-SHEETS.md)。
+- 手机端仓库：页面只保留项目栏、容器卡片、3D 与底部操作条；新建/设置项目、容器设计器、归集、顺序安放（分步向导）全部用弹层，避免长页面上下滚动。
+- 容器设计器：第 2 层起提供「复制上一层」；支持「全部沿用上一层」「+ 添层 / 删除末层」；每层与总盒位实时显示。
 
 ### 4.4 团队成员 / 操作记录 / 订阅与用量
 
@@ -167,6 +177,10 @@
 - 保留现有 class 钩子以便复用；可以删除仅服务于旧文案的元素。
 - 每个页面必须同时通过 1440×900 与 390×844 视口检查，无横向溢出、无遮挡。
 - 提交前必须 `npm test` 全绿、`npm run build` 成功，并提供改造后的截图。
+
+## 6.1 参考规范
+
+弹层、动效、可访问性与排版基线同时参考 UI Skills（[ui-skills.com](https://www.ui-skills.com/)，[ibelick/ui-skills](https://github.com/ibelick/ui-skills)，MIT）的 baseline-ui / fixing-accessibility / fixing-motion-performance，已适配落在项目 skills：`ui-baseline`、`ui-accessibility`、`ui-motion`。
 
 ## 7. 验收清单
 

@@ -69,6 +69,11 @@ export function createPlatform(directory, options = {}) {
   const operatorToken =
     typeof options?.operatorToken === "string" ? options.operatorToken : "";
   const operatorEnabled = operatorToken.length >= OPERATOR_MIN_TOKEN;
+  // Optional hook from the HTTP layer: validate image-label attachments before
+  // an operation is persisted, and return the normalized image (with canonical
+  // url) to store on the sample.
+  const validateImage =
+    typeof options?.validateImage === "function" ? options.validateImage : null;
   const requireOperator = () => {
     if (!operatorEnabled) fail(503, "运营后台未启用");
   };
@@ -654,6 +659,10 @@ export function createPlatform(directory, options = {}) {
         manageInventory: inventory,
         ...(warehouse ? { manageWarehouse: true, warehouseAdmin } : {}),
       };
+      if (validateImage && ["ADD_SAMPLE", "EDIT_SAMPLE"].includes(raw.type)) {
+        const image = validateImage(id, raw.type, raw.data);
+        if (image) op.data = { ...raw.data, image };
+      }
       return teamDB(id).apply(op);
     },
     audit(user, id) {

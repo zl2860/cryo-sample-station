@@ -1283,3 +1283,704 @@
     flex-basis: 100%;
   }
 }
+
+/* ============================================================
+   弹层（Sheet / 站内确认）
+   层级：页面 1 / 吸附条 20 / 抽屉 100 / 弹层 200 / toast 300
+   ============================================================ */
+.w-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(16, 24, 40, 0.34);
+  animation: w-fade-in 0.16s ease-out;
+}
+.w-sheet-backdrop.dialog {
+  align-items: center;
+  padding: 24px;
+}
+.w-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  max-height: 92dvh;
+  border: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -8px 24px rgba(16, 24, 40, 0.12);
+  animation: w-sheet-up 0.18s ease-out;
+  outline: none;
+}
+.w-sheet-bottom {
+  max-height: 70dvh;
+}
+.w-sheet-full {
+  max-height: 92dvh;
+}
+.w-sheet-dialog {
+  max-width: 640px;
+  max-height: 86dvh;
+  border-radius: 10px;
+  animation: w-dialog-in 0.18s ease-out;
+}
+.w-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex: none;
+  gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.w-sheet-titles {
+  min-width: 0;
+}
+.w-sheet-titles h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.w-sheet-titles p {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.w-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px 10px;
+  -webkit-overflow-scrolling: touch;
+}
+.w-sheet-foot {
+  flex: none;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.w-sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.w-sheet-actions .p-primary,
+.w-sheet-actions .p-secondary {
+  min-height: 40px;
+}
+.w-sheet-total {
+  margin-right: auto;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.w-sheet-form .w-field-group {
+  margin-bottom: 8px;
+}
+.w-sheet-body .w-shelf-editor {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+.w-sheet-body .w-selected-plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.w-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(16, 24, 40, 0.4);
+  animation: w-fade-in 0.16s ease-out;
+}
+.w-confirm {
+  width: 100%;
+  max-width: 400px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.16);
+  outline: none;
+}
+.w-confirm h2 {
+  font-size: 15px;
+}
+.w-confirm p {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.w-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.w-confirm-actions button {
+  min-height: 40px;
+}
+.portal .warehouse .w-danger-btn {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+.portal .warehouse .w-danger-btn:hover:not(:disabled) {
+  border-color: #b91c1c;
+  background: #b91c1c;
+}
+@keyframes w-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes w-sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes w-dialog-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-sheet,
+  .w-sheet-backdrop,
+  .w-confirm,
+  .w-confirm-backdrop {
+    animation: none;
+  }
+}
+@media (max-width: 760px) {
+  .w-sheet-actions .p-primary,
+  .w-sheet-actions .p-secondary {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: 48px;
+  }
+  .w-sheet-total {
+    flex-basis: 100%;
+    margin-right: 0;
+    padding-bottom: 2px;
+    text-align: center;
+  }
+}
+
+/* ==================== 手机端页面收敛 ==================== */
+.w-summary-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.w-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.w-mode-body strong {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.w-mode-summary {
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 400;
+}
+.w-assign-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.w-assign-list {
+  max-height: none;
+  border-top: 1px solid var(--border);
+}
+
+/* 顺序安放：桌面内联三步 */
+.w-step-hint {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.w-pack-step {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.w-pack-step:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.w-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.w-step-title > span {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.w-position {
+  display: flex;
+  flex-direction: column;
+}
+.w-position .p-field:last-child {
+  margin-bottom: 0;
+}
+.w-plan-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.w-plan-wrap > .p-primary,
+.w-plan-wrap > .p-secondary {
+  width: 100%;
+}
+
+/* 行/列选择列表 */
+.portal .warehouse .w-line-reset {
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.portal .warehouse .w-line-reset:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.portal .warehouse .w-line-reset.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+.w-line-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.w-line-group {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.w-line-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.w-line-head strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.w-line-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
+  padding: 8px;
+}
+.portal .warehouse .w-line-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+.portal .warehouse .w-line-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+.portal .warehouse .w-line-btn.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.portal .warehouse .w-line-btn strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.portal .warehouse .w-line-btn small {
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 容器设计器 */
+.w-designer-grid {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.w-designer-grid .p-field {
+  flex: 1 1 240px;
+  margin-bottom: 0;
+}
+.w-layer-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.w-layer-count {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.w-layer-count input {
+  width: 88px;
+}
+.warehouse .w-layer-controls .p-secondary {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.w-shelf-title {
+  flex-wrap: wrap;
+}
+.w-shelf-capacity {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.w-shelf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.warehouse .w-shelf-actions .p-secondary {
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.w-design-preview {
+  margin-top: 12px;
+}
+.w-design-preview .w-canvas {
+  height: 320px;
+}
+.w-empty-preview {
+  min-height: 200px;
+}
+
+/* 底部吸附操作条（手机） */
+.w-mobilebar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.portal .warehouse .w-mobilebar-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.portal .warehouse .w-mobilebar-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.portal .warehouse .w-mobilebar-btn.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.portal .warehouse .w-mobilebar-btn.primary:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+  color: #fff;
+}
+.portal .warehouse .w-mobilebar-btn:disabled {
+  opacity: 0.5;
+}
+
+/* 容器内样本盒：手机折叠 */
+.w-boxes-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.w-boxes-details > summary::-webkit-details-marker {
+  display: none;
+}
+.w-boxes-details .p-table-wrap {
+  padding-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .warehouse {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .w-projectbar {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+  }
+  .w-summary {
+    padding: 0 0 10px;
+    gap: 8px;
+  }
+  .w-summary-title h2 {
+    font-size: 17px;
+  }
+  .w-summary-desc,
+  .w-summary-meta {
+    display: none;
+  }
+  .w-counts {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .w-counts > div {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
+  }
+  .w-counts span {
+    font-size: 11px;
+  }
+  .w-counts strong {
+    font-size: 16px;
+  }
+  .w-containers {
+    margin-bottom: 12px;
+  }
+  .w-section-head {
+    margin-bottom: 8px;
+  }
+  .w-container-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .portal .warehouse .w-container-card {
+    min-height: 64px;
+    padding: 8px 10px;
+  }
+  .w-container-name {
+    font-size: 13px;
+  }
+  .w-container-meta {
+    font-size: 11px;
+  }
+  .w-view-head {
+    margin-top: 0;
+  }
+  .w-view-head .w-section-actions {
+    width: auto;
+    margin-left: auto;
+  }
+  .w-view-head .w-section-actions .p-secondary,
+  .w-view-head .w-section-actions .w-danger-text {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .w-layout {
+    gap: 10px;
+  }
+  .w-canvas {
+    height: 320px;
+    min-height: 320px;
+  }
+  .w-3d-tools {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .warehouse .w-3d-buttons button {
+    flex: 1 0 22%;
+    justify-content: center;
+    min-width: 0;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 4px;
+    font-size: 11px;
+  }
+  .w-3d-footer {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .w-3d-hint {
+    flex-basis: 100%;
+  }
+  .w-legend {
+    display: none;
+  }
+  .w-3d-opacity {
+    margin-left: auto;
+  }
+  .warehouse .w-boxes {
+    margin-bottom: 0;
+    padding: 4px 12px;
+  }
+  .w-step-hint {
+    display: none;
+  }
+  .w-shelf-actions span,
+  .w-shelf-actions button {
+    font-size: 12px;
+  }
+  .warehouse .w-shelf-actions .p-secondary {
+    min-height: 40px;
+  }
+  .warehouse .w-layer-controls .p-secondary {
+    min-height: 40px;
+  }
+  .w-line-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ============================================================
+   审计修复（docs/UI-AUDIT-2026-11.md P1-2 / P1-3）
+   ============================================================ */
+
+/* 桌面顺序安放：提交区 sticky footer，1440×900 首屏可见可点。
+   手机端该内联面板不渲染（顺序安放在全屏 sheet 内，底部按钮已固定）。 */
+.w-pack-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 12px -16px -16px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.w-pack-foot .p-primary {
+  width: 100%;
+}
+.w-pack-foot-error {
+  margin: 0 0 8px;
+}
+
+/* 手机触控目标：3D 工具条 ≥40px，层/行/列选择与复选行 ≥44px */
+@media (max-width: 760px) {
+  .warehouse .w-3d-buttons button {
+    height: 40px;
+    min-height: 40px;
+  }
+  .warehouse .w-3d-buttons {
+    gap: 4px;
+  }
+  .warehouse .w-checklist > label,
+  .warehouse .w-assign-list > label {
+    min-height: 44px;
+  }
+  .portal .warehouse .w-line-btn {
+    min-height: 44px;
+  }
+  .portal .warehouse .w-line-reset {
+    min-height: 44px;
+  }
+  .portal .warehouse .w-shelf-stat {
+    min-height: 52px;
+  }
+  .warehouse .w-sheet .w-icon-btn,
+  .warehouse .w-card-head .w-icon-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+  }
+  .warehouse .w-queue button {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+}

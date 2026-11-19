@@ -135,6 +135,10 @@ input {
   background: var(--a-bg);
   -webkit-font-smoothing: antialiased;
 }
+/* 云平台专注模式已有 40px 返回栏占位；App 不再撑满 100dvh，避免多出 40px 无效滚动。 */
+.app-shell.is-embedded {
+  min-height: calc(100dvh - 40px);
+}
 .main-shell {
   flex: 1;
   min-width: 0;
@@ -1197,6 +1201,27 @@ input {
 .slot-match {
   border-color: var(--a-warning);
 }
+/* 图片标签格：图标 + 独立描边，与空标签（?）区分 */
+.slot-photo {
+  background: #14283f;
+  border-color: var(--a-primary);
+  color: #9dc0ea;
+}
+.slot-photo.slot-filled {
+  background: #17324f;
+}
+.slot-photo-icon {
+  width: 60%;
+  height: 60%;
+  min-width: 9px;
+  min-height: 9px;
+}
+/* 当前格若为图片标签，保持主色高亮，不要退回空标签的琥珀色 */
+.slot-current.slot-photo {
+  background: var(--a-slot-current);
+  border-color: var(--a-primary);
+  color: #fff;
+}
 .slot-number {
   font-size: 11px;
   font-weight: 500;
@@ -1242,6 +1267,10 @@ input {
 .grid-legend i.legend-next {
   background: transparent;
   border: 1px dashed var(--a-primary);
+}
+.grid-legend i.legend-photo {
+  background: #14283f;
+  border-color: var(--a-primary);
 }
 .box-progress {
   margin-top: 14px;
@@ -2057,10 +2086,12 @@ input {
   background: rgba(3, 6, 10, 0.72);
 }
 .modal {
+  display: flex;
+  flex-direction: column;
   width: min(100%, 520px);
   max-height: calc(100dvh - 32px);
-  overflow: auto;
-  padding: 18px;
+  overflow: hidden;
+  padding: 0;
   border: 1px solid var(--a-border);
   border-radius: var(--a-radius);
   background: var(--a-surface);
@@ -2069,12 +2100,24 @@ input {
 .modal-wide {
   width: min(100%, 880px);
 }
+/* P2-2：标题固定，内容在 .modal-body 内部滚动，底部操作条 sticky 常驻。 */
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 18px 18px;
+  overscroll-behavior: contain;
+}
 .modal-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  padding: 18px 18px 12px;
+  flex-shrink: 0;
+  background: var(--a-surface);
+  border-top-left-radius: var(--a-radius);
+  border-top-right-radius: var(--a-radius);
 }
 .modal-heading h2 {
   font-size: 17px;
@@ -2092,15 +2135,24 @@ input {
   margin: 10px 0;
 }
 .modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 16px;
   flex-wrap: wrap;
+  margin: 16px -18px -18px;
+  padding: 12px 18px 18px;
+  background: var(--a-surface);
+  border-top: 1px solid var(--a-border);
 }
+/* ui-baseline / ui-accessibility：弹层底部按钮触控高度 ≥44px */
 .modal-actions .primary,
-.modal-actions .secondary {
+.modal-actions .secondary,
+.modal-actions button,
+.box-detail-actions button {
   min-height: 44px;
 }
 .size-presets {
@@ -2371,6 +2423,79 @@ input {
   gap: 8px;
   margin-top: 16px;
   flex-wrap: wrap;
+}
+.box-detail-actions.modal-actions {
+  border-radius: 0 0 var(--a-radius) var(--a-radius);
+}
+
+/* ------------------------------ 图片标签 -------------------------------- */
+
+.label-image-preview {
+  margin: 4px 0 12px;
+}
+.label-image-preview img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border: 1px solid var(--a-border);
+  border-radius: var(--a-radius-sm);
+  background: #0e1319;
+}
+.sample-label-image {
+  margin: 10px 0;
+  border: 1px solid var(--a-border);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface-2);
+  overflow: hidden;
+}
+.sample-label-image img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  background: #0e1319;
+  cursor: zoom-in;
+}
+.sample-label-image.is-zoomed img {
+  max-height: 70dvh;
+  cursor: zoom-out;
+}
+.sample-label-image figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+}
+.sample-label-image figcaption > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--a-text-2);
+}
+.sample-label-image figcaption .text-button {
+  min-height: 32px;
+  font-size: 12.5px;
+}
+.label-image-error,
+.label-image-loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--a-border);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--a-text-2);
+}
+.label-image-error svg {
+  color: var(--a-danger);
 }
 
 /* ------------------------------ 提示 / 加载 ------------------------------ */
@@ -2728,15 +2853,25 @@ html.app-standalone body {
   }
   .modal {
     width: 100%;
-    max-height: calc(100dvh - 20px);
-    padding: 14px;
+    max-height: calc(100dvh - 12px);
+    padding: 0;
+  }
+  .modal-heading {
+    padding: 14px 14px 10px;
+  }
+  .modal-body {
+    padding: 0 14px 14px;
   }
   .modal-actions {
     flex-direction: column-reverse;
     align-items: stretch;
+    margin: 12px -14px -14px;
+    padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
   }
   .modal-actions .primary,
-  .modal-actions .secondary {
+  .modal-actions .secondary,
+  .modal-actions button,
+  .box-detail-actions button {
     width: 100%;
     min-height: 46px;
   }
@@ -2834,14 +2969,36 @@ html.app-standalone body {
   .scan-body .scan-info {
     order: 7;
   }
-  .scan-body .scan-action-row {
-    order: 8;
-  }
   .scan-body .manual-form {
     order: 9;
   }
   .scan-body .device-more {
     order: 10;
+  }
+  /* P1-1：主操作行作为吸附条固定在底部导航上方，任何滚动位置都可达。
+     放在 flex 流末尾，bottom 吸附才会始终生效；滚动到底后自然落在页面末尾。 */
+  .scan-body .scan-action-row {
+    order: 11;
+    position: sticky;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    z-index: 20;
+    flex-shrink: 0;
+    padding: 6px;
+    background: var(--a-surface);
+    border: 1px solid var(--a-border);
+    border-radius: var(--a-radius);
+  }
+  .scan-body .scan-action-row .secondary,
+  .scan-body .scan-action-row .text-button {
+    min-height: 44px;
+  }
+  /* 手动输入展开时，输入框滚入视口要给吸附条 + 底部导航预留空间 */
+  .scan-body .manual-form input {
+    scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom));
+  }
+  /* toast 需要浮在吸附条上方，避免互相遮挡 */
+  .app-shell:has(.scan-action-row) .toast {
+    bottom: calc(126px + env(safe-area-inset-bottom));
   }
   .scan-map .box-map {
     padding: 12px;

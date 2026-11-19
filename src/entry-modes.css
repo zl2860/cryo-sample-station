@@ -63,6 +63,11 @@
   width: 9px;
   height: 9px;
 }
+/* 图片标签格在缩小后的盒图里也保持可辨认 */
+.box-grid.fitted-grid .slot-photo-icon {
+  width: 62%;
+  height: 62%;
+}
 
 /* 识别模式分段控件内均分 */
 .input-modes {

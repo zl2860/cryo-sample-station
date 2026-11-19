@@ -1018,6 +1018,20 @@
 .portal td strong {
   font-weight: 500;
 }
+.p-sample-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.p-image-flag {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+}
+.p-image-flag > svg {
+  display: block;
+}
 .p-nowrap {
   white-space: nowrap;
 }
@@ -1137,26 +1151,109 @@
   white-space: nowrap;
 }
 
-/* ---------- 样本详情 / 表单 ---------- */
-.p-detail {
-  margin: 0 0 16px;
-  scroll-margin-top: 72px;
+/* ---------- 样本详情抽屉 ---------- */
+.p-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(16, 24, 40, 0.35);
 }
-.p-detail-head {
+.p-drawer {
+  position: fixed;
+  top: 56px;
+  right: 0;
+  bottom: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  width: 440px;
+  max-width: calc(100vw - 48px);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: -8px 0 24px rgba(16, 24, 40, 0.12);
+  outline: none;
+  animation: p-drawer-in 150ms ease-out;
+}
+.p-drawer-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
 }
-.p-detail-head h2 {
+.p-drawer-head h2 {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 16px;
 }
-.p-detail-head .p-page-desc {
+.p-drawer-head .p-page-desc {
   margin-top: 2px;
+}
+.p-drawer-head > .p-secondary {
+  flex: none;
+}
+.p-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+.p-drawer .p-detail-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+@keyframes p-drawer-in {
+  from {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes p-sheet-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.p-label-image {
+  margin: 0 0 16px;
+}
+.p-label-image figcaption {
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.p-label-image a {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  border-radius: 8px;
+}
+.p-label-image img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 240px;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  object-fit: contain;
+  cursor: zoom-in;
+}
+.p-label-image-error {
+  margin: 0 0 16px;
+  color: var(--text-2);
+  font-size: 12px;
 }
 .p-detail-grid {
   display: grid;
@@ -1438,7 +1535,7 @@
   position: fixed;
   left: 50%;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  z-index: 200;
+  z-index: 300;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -1505,7 +1602,7 @@
   }
   .portal.p-nav-open .p-sidebar {
     display: flex;
-    z-index: 60;
+    z-index: 100;
     width: 264px;
     box-shadow: 0 8px 24px rgba(16, 24, 40, 0.16);
   }
@@ -1513,7 +1610,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 55;
+    z-index: 90;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -1647,6 +1744,59 @@
   .portal .p-card.p-flush {
     padding: 0;
   }
+  /* P1-2：手机触控目标 ≥40px（次要文字链 ≥32px） */
+  .portal button,
+  .portal .p-primary,
+  .portal .p-secondary {
+    min-height: 40px;
+  }
+  .portal .p-icon-btn,
+  .portal .p-menu {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+  .portal .p-link {
+    min-height: 32px;
+    padding: 0 6px;
+  }
+  .portal .p-toast {
+    align-items: center;
+  }
+  .portal .p-toast-close {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+  }
+  .portal .p-pagination button {
+    height: 40px;
+    min-height: 40px;
+  }
+  .portal .p-topbar {
+    height: 60px;
+  }
+  /* P2-3：详情抽屉改为底部全宽 sheet */
+  .p-drawer {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-width: none;
+    max-height: 85dvh;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 10px 10px 0 0;
+    box-shadow: 0 -8px 24px rgba(16, 24, 40, 0.16);
+    animation-name: p-sheet-in;
+  }
+  .p-drawer-head {
+    padding: 14px;
+  }
+  .p-drawer-body {
+    padding: 14px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
   .p-picker-top {
     padding: 12px 16px;
   }
@@ -1702,9 +1852,6 @@
   .p-status-banner {
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .p-detail-head {
-    flex-wrap: wrap;
   }
   .p-focus-bar {
     gap: 8px;

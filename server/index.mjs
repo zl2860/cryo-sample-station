@@ -1,22 +1,103 @@
 import http from "node:http";
 import https from "node:https";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createPlatform, HttpError } from "./platform.mjs";
 import { createDatabase } from "./database.mjs";
-import { DomainError } from "../shared/model.mjs";
+import { DomainError, normalizeImage } from "../shared/model.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = process.env.DATA_DIR || path.join(root, ".data");
 await mkdir(dataDir, { recursive: true });
+// Image-label attachments live outside the SQLite snapshots so they can be
+// streamed with immutable caching. Filenames are always server-issued UUIDs.
+const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
+const ATTACHMENT_FILE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
+const IMAGE_MIME_EXT = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+const ATTACHMENT_MIME = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+const attachmentDir = (teamId) => path.join(dataDir, "attachments", teamId);
+const attachmentUrl = (teamId, image) =>
+  `/api/attachments/${teamId}/${image.id}.${image.ext}`;
+const decodeImageDataUrl = (dataUrl) => {
+  if (typeof dataUrl !== "string" || !dataUrl)
+    throw new HttpError(400, "请选择要上传的图片");
+  const match =
+    /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(
+      dataUrl,
+    );
+  if (!match) throw new HttpError(400, "仅支持 JPEG、PNG 或 WebP 图片");
+  const data = Buffer.from(match[2], "base64");
+  if (!data.length) throw new HttpError(400, "图片数据无效");
+  if (data.length > ATTACHMENT_MAX_BYTES)
+    throw new HttpError(413, "图片不能超过 2MB，请压缩后重试");
+  return { data, ext: IMAGE_MIME_EXT[match[1]] };
+};
+async function saveAttachment(teamId, dataUrl) {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(teamId))
+    throw new HttpError(400, "团队标识无效");
+  const { data, ext } = decodeImageDataUrl(dataUrl);
+  const id = randomUUID();
+  const directory = attachmentDir(teamId);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, `${id}.${ext}`), data);
+  return { id, ext, url: attachmentUrl(teamId, { id, ext }) };
+}
+// ADD_SAMPLE/EDIT_SAMPLE may only reference an attachment that already exists
+// in this team's directory; the returned normalized image lets the server add
+// the canonical relative URL before the operation is persisted.
+function validateOperationImage(teamId, type, data) {
+  if (type !== "ADD_SAMPLE" && type !== "EDIT_SAMPLE") return null;
+  if (
+    !data ||
+    typeof data !== "object" ||
+    data.image === undefined ||
+    data.image === null
+  )
+    return null;
+  const image = normalizeImage(data.image);
+  if (!image?.id || !image.ext)
+    throw new HttpError(409, "标签图片不存在，请重新上传");
+  const file = `${image.id}.${image.ext}`;
+  if (
+    !ATTACHMENT_FILE.test(file) ||
+    !existsSync(path.join(attachmentDir(teamId), file))
+  )
+    throw new HttpError(409, "标签图片不存在，请重新上传");
+  return { ...image, url: attachmentUrl(teamId, image) };
+}
+async function sendAttachment(res, teamId, file) {
+  if (!ATTACHMENT_FILE.test(file) || !/^[A-Za-z0-9_-]{1,80}$/.test(teamId))
+    return json(res, 404, { error: "图片不存在" });
+  const filename = path.join(attachmentDir(teamId), file);
+  if (!existsSync(filename)) return json(res, 404, { error: "图片不存在" });
+  const data = await readFile(filename);
+  res.writeHead(200, {
+    "content-type": ATTACHMENT_MIME[file.split(".").pop()],
+    "content-length": data.length,
+    "cache-control": "private, max-age=31536000, immutable",
+  });
+  res.end(data);
+}
 const saas =
   process.env.SAAS_MODE === "1" ||
   (process.env.SAAS_MODE !== "0" && !process.env.TEAM_TOKEN);
 const platform = saas
-  ? createPlatform(dataDir, { operatorToken: process.env.OPERATOR_TOKEN })
+  ? createPlatform(dataDir, {
+      operatorToken: process.env.OPERATOR_TOKEN,
+      validateImage: validateOperationImage,
+    })
   : null;
 const db = saas ? null : createDatabase(path.join(dataDir, "samples.sqlite"));
 const host = process.env.HOST || "127.0.0.1",
@@ -114,8 +195,8 @@ async function handler(req, res) {
           req.headers["x-cryokeep-client"] !== "web"
         )
           return json(res, 403, { error: "请求验证失败，请刷新页面" });
-        const input = async () => {
-          const data = JSON.parse((await body(req, 100_000)).toString());
+        const input = async (max = 100_000) => {
+          const data = JSON.parse((await body(req, max)).toString());
           if (!data || typeof data !== "object" || Array.isArray(data))
             throw new HttpError(400, "请求数据无效");
           return data;
@@ -207,9 +288,34 @@ async function handler(req, res) {
           });
         if (url.pathname === "/api/invitations/accept" && req.method === "POST")
           return json(res, 200, { team: platform.join(user, await input()) });
+        // Attachments are addressed by team id in the path so <img> requests
+        // work without custom headers; membership is still enforced here.
+        const attachmentRoute = url.pathname.match(
+          /^\/api\/attachments\/([^/]+)\/([^/]+)$/,
+        );
+        if (attachmentRoute && req.method === "GET") {
+          const imageTeam = platform.access(
+            user,
+            decodeRouteId(attachmentRoute[1]),
+          );
+          return sendAttachment(
+            res,
+            imageTeam.id,
+            decodeRouteId(attachmentRoute[2]),
+          );
+        }
         const teamId = req.headers["x-team-id"];
         const team = platform.access(user, teamId);
         teamDb = platform.teamDB(team.id);
+        if (url.pathname === "/api/attachments" && req.method === "POST") {
+          platform.writable(team);
+          if (team.role === "viewer")
+            throw new HttpError(403, "只读成员不能上传图片");
+          const payload = await input(ATTACHMENT_MAX_BYTES * 3);
+          return json(res, 201, {
+            image: await saveAttachment(team.id, payload.dataUrl),
+          });
+        }
         if (url.pathname === "/api/team" && req.method === "GET")
           return json(res, 200, {
             team,
@@ -257,6 +363,26 @@ async function handler(req, res) {
             code: "AUTH",
           });
       }
+      if (
+        !saas &&
+        url.pathname === "/api/attachments" &&
+        req.method === "POST"
+      ) {
+        const payload = JSON.parse((await body(req, 6_000_000)).toString());
+        return json(res, 201, {
+          image: await saveAttachment("local", payload?.dataUrl),
+        });
+      }
+      if (
+        !saas &&
+        url.pathname.startsWith("/api/attachments/local/") &&
+        req.method === "GET"
+      )
+        return sendAttachment(
+          res,
+          "local",
+          decodeRouteId(url.pathname.slice("/api/attachments/local/".length)),
+        );
       if (url.pathname === "/api/state" && req.method === "GET") {
         const state = teamDb.read();
         return json(
@@ -267,12 +393,16 @@ async function handler(req, res) {
             : { state },
         );
       }
-      if (url.pathname === "/api/operations" && req.method === "POST")
-        return json(
-          res,
-          200,
-          teamDb.apply(JSON.parse((await body(req, 100_000)).toString())),
+      if (url.pathname === "/api/operations" && req.method === "POST") {
+        const action = JSON.parse((await body(req, 100_000)).toString());
+        const image = validateOperationImage(
+          "local",
+          action?.type,
+          action?.data,
         );
+        if (image) action.data = { ...action.data, image };
+        return json(res, 200, teamDb.apply(action));
+      }
       if (url.pathname === "/api/ocr" && req.method === "POST") {
         if (!existsSync(ocrBinary))
           return json(res, 503, {
