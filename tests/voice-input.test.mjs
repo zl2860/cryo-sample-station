@@ -192,6 +192,23 @@ test("unfinished background speech at confirmation cannot swallow or contaminate
   results(engines[1], ["002", true]);
   assert.equal(session.state.code, "002");
 });
+test("a tap restarts recognition synchronously so iOS keeps the gesture", () => {
+  const { session, engines } = setup({ deferredAbort: true });
+  session.start();
+  assert.equal(engines.length, 1);
+  session.retry();
+  assert.equal(engines.length, 2, "new engine starts without waiting for onend");
+});
+test("next() clears the tube without opening the microphone", () => {
+  const { session, engines, results } = setup();
+  session.start();
+  results(engines[0], ["001", true]);
+  assert.equal(session.freeze(), "001");
+  session.next();
+  assert.equal(session.state.code, "");
+  assert.equal(session.state.phase, "paused");
+  assert.equal(engines.length, 1);
+});
 test("a stale final replay from the previous session is ignored", () => {
   const { session, engines } = setup({ staleReplay: "001" });
   session.start();
@@ -363,10 +380,11 @@ test("a missing abort end event has a bounded fallback; leaving the mode cancels
   const second = setup({ deferredAbort: true });
   second.session.start();
   second.session.retry();
+  assert.equal(second.engines.length, 2, "tap starts a fresh engine at once");
   second.session.destroy();
   second.flush();
   await Promise.resolve();
-  assert.equal(second.engines.length, 1);
+  assert.equal(second.engines.length, 2, "destroy cancels any further restart");
 });
 test("rack geometry fits every supported dimension on narrow phones without changing aspect ratio", () => {
   for (const width of [250, 292, 342, 560]) {

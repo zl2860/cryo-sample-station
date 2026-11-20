@@ -233,6 +233,16 @@
 .voice-warning svg {
   flex-shrink: 0;
 }
+.voice-next-hint {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(10, 132, 255, 0.12);
+  color: #6fb2ff;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+}
 .voice-actions {
   position: sticky;
   bottom: 0;

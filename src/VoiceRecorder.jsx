@@ -43,6 +43,7 @@ export default function VoiceRecorder({
     micActive: false,
   });
   const [editing, setEditing] = useState(false);
+  const [awaitTap, setAwaitTap] = useState(false);
   const [lang, setLang] = useState(initialLanguage);
   const [connector, setConnector] = useState(null);
   const session = useRef(null),
@@ -57,6 +58,12 @@ export default function VoiceRecorder({
   const Recognition =
     window.SpeechRecognition || window.webkitSpeechRecognition;
   const available = !!Recognition && window.isSecureContext;
+  // iOS Safari only reliably starts listening from a user tap; after each tube
+  // we stop and ask for one tap instead of silently auto-starting a dead mic.
+  const ios =
+    typeof navigator !== "undefined" &&
+    (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
   const full = next === null;
   const current = full ? samples.at(-1)?.slot : next;
   const coordinate =
@@ -104,7 +111,10 @@ export default function VoiceRecorder({
     if (disabled) session.current?.pause();
     else if (resumeNext.current) {
       resumeNext.current = false;
-      session.current?.advance();
+      if (ios) {
+        session.current?.next();
+        setAwaitTap(true);
+      } else session.current?.advance();
     }
   }, [next, disabled, full]);
 
@@ -156,6 +166,7 @@ export default function VoiceRecorder({
   const start = () => {
     if (disabled || busy || !available) return;
     started.current = true;
+    setAwaitTap(false);
     setEditing(false);
     session.current.lang = lang;
     session.current.retry();
@@ -300,6 +311,11 @@ export default function VoiceRecorder({
           确认
         </button>
       </div>
+      {awaitTap && !draft.micActive && !draft.code && (
+        <p className="voice-next-hint" role="status">
+          已保存上一管 · 点「继续收音」开始录下一管
+        </p>
+      )}
       {!box ? (
         <button className="primary voice-start" onClick={onNew}>
           <Plus size={20} />

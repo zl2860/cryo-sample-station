@@ -139,7 +139,7 @@ export class VoiceInput {
       }
     }
   }
-  start(recovering = false) {
+  start(recovering = false, immediate = false) {
     if (!recovering) this.restarts = 0;
     this.disconnect();
     this.emit({
@@ -305,7 +305,10 @@ export class VoiceInput {
         });
       }
     };
-    if (this.draining) this.draining.promise.then(begin);
+    // A user tap must call `engine.start()` while the tap still counts as a
+    // user gesture on iOS; waiting for the previous engine to finish can lose
+    // that activation and Safari then refuses to listen.
+    if (!immediate && this.draining) this.draining.promise.then(begin);
     else begin();
   }
   recover() {
@@ -365,10 +368,22 @@ export class VoiceInput {
     } else this.start();
   }
   retry() {
-    // "重录" is an explicit user request for a new reading. Reusing the live
-    // engine can appear stuck on engines that stopped delivering results after
-    // a final utterance, so always start a fresh recognition session here.
-    this.start();
+    // "重录"/"继续收音" are explicit taps: start a fresh session synchronously
+    // so iOS still sees the user gesture.
+    this.start(false, true);
+  }
+  next() {
+    // Prepare a new tube without starting the microphone. Used on iOS after a
+    // confirmed tube so the next session is only created inside a user tap.
+    this.disconnect();
+    this.emit({
+      phase: "paused",
+      code: "",
+      raw: "",
+      final: false,
+      warning: "",
+      error: "",
+    });
   }
   edit(code) {
     this.disconnect();
