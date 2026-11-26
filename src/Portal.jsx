@@ -41,6 +41,8 @@ import {
 } from "./store";
 import { csvText, slotLabel } from "../shared/model.mjs";
 import { planOf } from "../shared/plans.mjs";
+import { useBackDismiss } from "./back-guard";
+import { useThemeColor } from "./device";
 import "./portal.css";
 const Warehouse = lazy(() => import("./Warehouse"));
 let activeUserId = null;
@@ -412,6 +414,9 @@ export default function Portal() {
       }
     })();
   }, []);
+  // 云平台是浅色界面，用浅色渲染 Android Chrome/PWA 的状态栏；
+  // 嵌在云平台里的独立录入 App（boot.legacy）由 App.jsx 自己设为深色。
+  useThemeColor(boot?.legacy ? null : "#f2f2f7");
   if (error)
     return (
       <div className="portal p-fatal">
@@ -690,6 +695,10 @@ function Workspace({ user, initialTeam }) {
   const manage = ["owner", "admin"].includes(team.role),
     inventory = manage || team.role === "manager";
   const canRecord = editable && team.role !== "viewer";
+  // Android 返回键：先关最上层移动端浮层（侧边菜单抽屉、使用指南 Sheet），
+  // 页面本身没有浮层时交还系统。
+  useBackDismiss(navOpen, () => setNavOpen(false));
+  useBackDismiss(guideOpen, () => setGuideOpen(false));
   async function refreshTeam() {
     const result = await api("/api/team", undefined, "GET", team.id);
     setTeam(result.team);
@@ -1816,6 +1825,8 @@ function Inventory({
     triggerRef.current = document.activeElement;
     setSelected(id);
   }
+  // 样本详情抽屉：Android 返回键先关抽屉，关闭函数与焦点恢复沿用现有逻辑。
+  useBackDismiss(!!selected, closeDetail);
   useEffect(() => {
     if (!selected) return;
     const node = drawerRef.current;

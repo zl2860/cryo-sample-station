@@ -5,10 +5,13 @@
    ========================================================================== */
 
 :root {
-  /* 两个界面共用的字体与数字排版（DESIGN.md §1 / §2），不携带任何颜色或主题 */
+  /* 两个界面共用的字体与数字排版（DESIGN.md §1 / §2），不携带任何颜色或主题。
+     iOS 仍按 -apple-system → SF Pro → PingFang SC 命中；Android 没有这三款字体，
+     会继续向下命中 Noto / 厂商中文字体，避免掉到默认 sans 导致字形与字重不一致。 */
   font-family:
     -apple-system, "SF Pro Text", "SF Pro Display", "PingFang SC",
-    "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    "Helvetica Neue", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC",
+    "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC", sans-serif;
   font-synthesis: none;
   font-variant-numeric: tabular-nums;
 
@@ -802,6 +805,54 @@ input {
   border-left: 0;
   border-top: 0;
   border-bottom-right-radius: 4px;
+}
+.scan-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+  text-align: center;
+  pointer-events: none;
+  animation: scan-flash-in 180ms ease-out;
+}
+.scan-flash-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--a-success);
+  color: #06281c;
+}
+.scan-flash strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: #d1fae5;
+}
+.scan-flash-code {
+  font-family: var(--a-mono);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: #ecfdf5;
+  overflow-wrap: anywhere;
+  max-width: calc(100% - 32px);
+}
+@keyframes scan-flash-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 .camera-bottom {
   position: absolute;
@@ -2787,10 +2838,10 @@ html.app-standalone body {
     font-size: 12.5px;
   }
   .camera {
-    height: clamp(220px, 30dvh, 300px);
+    height: clamp(320px, 48dvh, 440px);
   }
   .scan-reticle {
-    inset: 16% 12%;
+    inset: 10% 20%;
   }
   .scan-info {
     grid-template-columns: 1fr 1fr;
@@ -3489,7 +3540,7 @@ html.app-standalone body {
 
   /* ---------------------------- 取景区 ------------------------------ */
   .camera {
-    height: clamp(220px, 34dvh, 320px);
+    height: clamp(320px, 48dvh, 440px);
     border: 0;
     border-radius: 10px;
     background: #000;
@@ -4680,5 +4731,71 @@ html.app-standalone body {
 @media (prefers-reduced-motion: reduce) {
   .modal {
     animation: none;
+  }
+}
+
+/* ==========================================================================
+   Android Chrome 平台适配（2026-11）
+   只补字体回退、触摸反馈、滚动与深色画布；不新增颜色 / 圆角 / 渐变，
+   视觉令牌仍以 DESIGN.md 为唯一依据。iOS Safari 与桌面 1440 云平台不受影响。
+   ========================================================================== */
+
+/* 1) 文本自适应：关闭 Android Chrome 的字体自动放大。
+      不写这一行时，横竖屏切换或系统字号放大可能触发 Android 的 font boosting，
+      中文整体字号跳变；100% 即保持 CSS 声明的字号（默认值，显式声明更稳）。 */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* 2) 深色画布：Android Chrome 的 html 画布默认白底，App 首帧与回弹会白闪。
+      .app-shell 挂载后把画布设为 App 深色底并声明深色配色方案；
+      不依赖 html.app-standalone，浏览器内打开（未安装 PWA）同样生效。
+      色值与 --a-bg 相同，不引入新色。 */
+/* 只给独立 App 画布上色；嵌在浅色云平台里的 App 由 .portal 负责画布，
+   避免云平台专注模式出现深色根画布/深色滚动条。 */
+html:has(.app-shell:not(.is-embedded)) {
+  background: var(--a-bg);
+  color-scheme: dark;
+}
+
+/* 3) 滚动：手机断点下页面级下拉不穿透触发 Chrome「下拉刷新」，长时录入不会
+      因下拉误刷新丢当前盒；页面内部滚动容器（.modal-body / .tour-body 等）的
+      overscroll-behavior 保持各自设置。媒体查询之外，桌面布局不受影响。 */
+@media (max-width: 940px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+}
+
+/* 4) 触摸反馈：Android Chrome 默认给可点击元素画一层蓝色高亮块，并且双击带
+      300ms 缩放判定。@supports not (-webkit-touch-callout) 只在 Blink / Gecko
+      生效——iOS Safari 支持 -webkit-touch-callout，整块被跳过，iOS 点击反馈与
+      手势保持原样；桌面鼠标环境命中也无视觉变化（tap-highlight 仅触屏绘制，
+      touch-action 不影响鼠标）。不隐藏 :focus-visible，也不改 user-scalable，
+      键盘可访问性与双指缩放都保留。 */
+@supports not (-webkit-touch-callout: none) {
+  @media (max-width: 940px) {
+    .app-shell {
+      -webkit-tap-highlight-color: transparent;
+    }
+    .app-shell button,
+    .app-shell a,
+    .app-shell [role="button"],
+    .app-shell label,
+    .app-shell summary,
+    .app-shell tbody tr,
+    .app-shell .slot {
+      touch-action: manipulation;
+    }
+    /* 去掉蓝色高亮块后补一层与 iOS 系统按钮一致的按压变暗反馈（透明度过渡
+       已在按钮基础样式里声明 160ms）。不改尺寸、不加位移和缩放。 */
+    .app-shell button:not(:disabled):active,
+    .app-shell a:active,
+    .app-shell [role="button"]:active,
+    .app-shell tbody tr:active {
+      opacity: 0.6;
+    }
   }
 }

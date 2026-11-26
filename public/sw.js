@@ -1,10 +1,16 @@
-const CACHE = "cryokeep-shell-v8-voice-journal";
+const CACHE = "cryokeep-shell-v9-android";
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
       .then((cache) =>
-        cache.addAll(["/", "/icon.svg", "/manifest.webmanifest"]),
+        cache.addAll([
+          "/",
+          "/icon.svg",
+          "/icon-192.png",
+          "/icon-512.png",
+          "/manifest.webmanifest",
+        ]),
       ),
   );
   self.skipWaiting();

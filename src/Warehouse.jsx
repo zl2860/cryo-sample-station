@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import Container3D from "./Container3D";
+import { useBackDismiss } from "./back-guard";
 import {
   capacity,
   containerSlots,
@@ -162,6 +163,12 @@ function Sheet({
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const titleId = useId();
+  // Android 返回键先关闭最上层 Sheet；保存中等锁定状态拒绝这次返回，
+  // 守卫条目会补回，避免把正在提交的操作关掉。
+  useBackDismiss(true, () => {
+    if (lockedRef.current) return false;
+    closeRef.current?.();
+  });
   useEffect(() => {
     const previous = document.activeElement;
     const bodyOverflow = document.body.style.overflow;
@@ -255,6 +262,8 @@ function ConfirmDialog({
   const panel = useRef(null);
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
+  // 确认框是最上层浮层：Android 返回键等同取消，不影响下层 Sheet。
+  useBackDismiss(true, () => cancelRef.current?.());
   useEffect(() => {
     panel.current?.focus();
     const onKey = (event) => {
@@ -2753,6 +2762,8 @@ function FullscreenPositionPicker({
   const panel = useRef();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // 全屏 3D 选位是独立浮层：Android 返回键先退出全屏，再交给下层 Sheet。
+  useBackDismiss(true, () => closeRef.current?.());
   const shelves = container.shelves;
   const isSlot = mode === "slot";
   const isRow = mode === "row";

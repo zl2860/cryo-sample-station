@@ -42,7 +42,8 @@
   min-height: 100dvh;
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
-    sans-serif;
+    "Noto Sans SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "MiSans",
+    "Source Han Sans SC", sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -1488,7 +1489,8 @@
   color-scheme: light;
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
-    sans-serif;
+    "Noto Sans SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "MiSans",
+    "Source Han Sans SC", sans-serif;
   font-size: 12px;
 }
 .p-focus-bar .p-dot {
@@ -1962,7 +1964,9 @@
     background: var(--ios-bg);
     color: var(--ios-label);
     font-family:
-      -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue",
+      "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC",
+      "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC", sans-serif;
     font-size: 15px;
     -webkit-tap-highlight-color: transparent;
   }
@@ -3337,5 +3341,49 @@
 @media (max-width: 760px) {
   .p-focus-wrap .p-focus-body {
     min-height: calc(100dvh - 44px);
+  }
+}
+
+/* ==========================================================================
+   Android Chrome 平台适配（2026-11）
+   浅色令牌与 1440 桌面布局不变：本节只补画布底色与触摸反馈。
+   ========================================================================== */
+
+/* 1) 画布底色：浅色云平台的 html 画布默认白，启动/回弹会露白。
+      桌面沿用 --bg（#f5f6f8），手机沿用 iOS 浅色底（#f2f2f7）。
+      两者都与 .portal 自身底色一致，页面内看不到颜色变化，只消除画布白闪。 */
+html:has(.portal) {
+  background: #f5f6f8;
+  color-scheme: light;
+}
+@media (max-width: 760px) {
+  html:has(.portal) {
+    background: #f2f2f7;
+  }
+}
+
+/* 2) 触摸反馈：手机端 .portal 已声明 tap-highlight 透明，这里补 Android 的
+      「双击不缩放 + 按压变暗反馈」，以及不在 .portal 内的专注模式返回条。
+      @supports not (-webkit-touch-callout) 只命中 Blink / Gecko，跳过 iOS Safari，
+      因此 iOS 的点击反馈与双击/双指手势保持原样；桌面鼠标环境无视觉变化。
+      不隐藏 :focus-visible，键盘焦点环仍可见。 */
+@supports not (-webkit-touch-callout: none) {
+  @media (max-width: 760px) {
+    .portal button,
+    .portal a,
+    .portal [role="button"],
+    .portal label,
+    .portal tbody tr,
+    .p-focus-bar button {
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .portal button:not(:disabled):active,
+    .portal a:active,
+    .portal [role="button"]:active,
+    .portal tbody tr:active,
+    .p-focus-bar button:active {
+      opacity: 0.66;
+    }
   }
 }

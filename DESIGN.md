@@ -83,6 +83,19 @@
 - 拨盘使用 CSS `mask` 淡出边缘属于可读性处理，不算装饰性渐变；除此之外仍禁止渐变/发光。
 - 手机 App 首次进入必须有「导航教程」（见 §5.4）。
 
+### 2.2.2 Android 适配（2026-11）
+
+同一套手机界面同时支持 Android Chrome 与 iPhone Safari；Android 只做平台差异，不另起视觉语言。验收见 [docs/ANDROID-TEST.md](docs/ANDROID-TEST.md)。
+
+- 字体：根字体栈在 `PingFang SC` 之后补 `Noto Sans SC / Noto Sans CJK SC / HarmonyOS Sans SC / MiSans / Source Han Sans SC`，最后回落 `sans-serif`；iOS 仍优先系统字体，字号、行高、数字等宽不变。
+- 触摸：可点击元素 `touch-action: manipulation`（去掉双击缩放与点击延迟），`-webkit-tap-highlight-color` 用中性/透明值，按压反馈靠现有 `:active`，键盘 `:focus-visible` 必须保留。
+- 滚动：手机断点下 `html/body` 用 `overscroll-behavior-y: contain` 禁止下拉误刷新；页面内部滚动区域不受影响。
+- 启动：`html` 深色底 `#000`、浅色云平台 `#F2F2F7` 与 `color-scheme` 提前声明，避免 Android Chrome 启动白闪；`-webkit-text-size-adjust: 100%`。
+- 状态栏：`theme-color` 由界面底色驱动（录入 App `#000000`、云平台 `#F2F2F7`），通过 `src/device.js` 的 `useThemeColor` 切换；viewport 使用 `viewport-fit=cover` 与 `interactive-widget=resizes-content`。
+- 返回键：Android 硬件/手势返回先关最上层弹层、相机、抽屉与标签页，再交给系统退出；导航教程打开时拦截返回，不能误关或退出（`src/back-guard.js`）。
+- 安装：Android Chrome 支持 `beforeinstallprompt` 时，设置页「手机安装」显示一键「安装到主屏幕」；否则显示分步说明。manifest 必须含 192/512 的 `any` 与 `maskable` 图标、`id`、`scope`、`display: standalone`、`prefer_related_applications: false`。
+- 提示音：Android 首次用户手势（开启相机）解锁 AudioContext，之后每次成功录入都有提示音；振动反馈由 `navigator.vibrate` 提供（iOS 无振动）。
+
 ## 3. 文案规范
 
 - 界面只用中文。品牌名「冻存助手」可保留，`CryoKeep` 只出现在 logo 旁或文件导出名中。
@@ -173,7 +186,7 @@
 自上而下：
 
 1. 顶栏 44px：`当前盒名`（点击可换盒）+ `B2 / 9×9` 进度 + 同步状态。无大标题、无英文小标题。
-2. 模式切换：三选一分段控件（条码 / 文字 / 语音），高度 36px，仅文字 + 16px 图标。
+2. 模式切换：二选一分段控件（条码 / 文字），高度 36px，仅文字 + 16px 图标。
 3. 取景区：占主视觉，深色画布，圆角 10px；未开相机时显示「开启相机」主按钮与一句操作提示。
 4. 识别结果条：`已记录 11 / 81`、当前坐标、待录坐标、最近编号，一行或两行信息条。
 5. 主操作行：空标签、撤销上一管（次要按钮）；手动输入为文字按钮。
@@ -189,7 +202,7 @@
 
 - 样本盒：列表卡片（盒名、进度 n/m、状态标签），搜索框，空状态；删除说明性长句。
 - 统计：只保留三个区块（今日/累计录入、录入方式占比、按操作人），数字 + 进度条，无营销文案。
-- 设置：分组（操作人、编号规则、语音与提示、数据与同步、关于），每项一行，说明最多一句。
+- 设置：分组（操作人、编号规则、提示、数据与同步、关于），每项一行，说明最多一句。
 
 ## 6. 实现约束
 
@@ -213,3 +226,7 @@
 - [ ] 空状态有下一步动作；错误文案能指导处理。
 - [ ] 云平台为浅色；录入 App 为平涂深色；无渐变、无发光、无大圆角。
 - [ ] 专注录入模式不出现第二套导航。
+- [ ] 手机端在 Android 412×915 与 360×800 无横向溢出，底部 Tab 不被系统手势条遮挡。
+- [ ] Android 返回键：弹层/相机/抽屉/标签页逐层关闭，教程打开时被拦截，根页面才退出。
+- [ ] Android Chrome 可安装（manifest 含 192/512 any + maskable 图标），设置页「手机安装」按平台显示正确步骤或一键安装。
+- [ ] 手机断点下页面下拉不触发浏览器刷新；按钮无双击缩放与默认蓝色高亮残留。

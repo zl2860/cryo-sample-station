@@ -2012,7 +2012,9 @@
   .warehouse {
     color: var(--ios-label);
     font-family:
-      -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue",
+      "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC",
+      "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC", sans-serif;
   }
 
   .warehouse h2 {

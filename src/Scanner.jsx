@@ -10,6 +10,7 @@ import {
   LockKeyhole,
   SlidersHorizontal,
   ChevronDown,
+  CheckCheck,
 } from "lucide-react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
@@ -17,6 +18,8 @@ import { request } from "./store";
 import { ScanGate } from "../shared/scan-gate.mjs";
 import { TextRecognition } from "../shared/text-recognition.mjs";
 import { CameraControls } from "../shared/camera-controls.mjs";
+import { isAndroid, isIOS } from "./device";
+import { useBackDismiss } from "./back-guard";
 const hints = new Map([
   [
     DecodeHintType.POSSIBLE_FORMATS,
@@ -89,21 +92,83 @@ async function compressLabelPhoto(photo) {
     URL.revokeObjectURL(url);
   }
 }
+// ---------------------------------------------------------------------------
+// 提示音：Android Chrome 只允许在用户手势里创建/恢复 AudioContext，之后如果
+// 每个提示都新建一次，非手势创建会一直处于 suspended（静音）。所以整个 App
+// 复用一个 AudioContext，在点「开启相机」「上传标签图片」等手势里 prime 一次。
+// ---------------------------------------------------------------------------
+let alertAudio = null;
+
+function alertContext() {
+  if (alertAudio) return alertAudio;
+  if (typeof window === "undefined") return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  try {
+    alertAudio = new Ctx();
+  } catch {
+    alertAudio = null;
+  }
+  return alertAudio;
+}
+
+/**
+ * 在用户手势里调用：创建并恢复提示音 AudioContext，再播一个静音音源把它
+ * 真正解锁（Android Chrome 需要这一次真实播放）。之后 signalSuccess 直接复用。
+ */
+export function primeAlertAudio() {
+  const ctx = alertContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const source = ctx.createBufferSource();
+    source.buffer = ctx.createBuffer(1, 1, 22050);
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {}
+}
+
 export function signalSuccess(sound = true) {
   navigator.vibrate?.(65);
-  if (sound)
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const oscillator = ctx.createOscillator(),
-        gain = ctx.createGain();
-      oscillator.connect(gain);
-      gain.connect(ctx.destination);
-      oscillator.frequency.value = 1100;
-      gain.gain.value = 0.06;
-      oscillator.start();
-      oscillator.stop(ctx.currentTime + 0.09);
-      oscillator.onended = () => ctx.close();
-    } catch {}
+  if (!sound) return;
+  const ctx = alertContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const oscillator = ctx.createOscillator(),
+      gain = ctx.createGain();
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+    oscillator.frequency.value = 1100;
+    gain.gain.value = 0.06;
+    oscillator.start();
+    oscillator.stop(ctx.currentTime + 0.09);
+  } catch {}
+}
+
+/** 摄像头相关的错误文案：按平台给出可执行的下一步，不再只提 Safari/iPhone。 */
+function cameraHelp(e) {
+  if (e?.name === "NotAllowedError") {
+    if (isAndroid())
+      return "摄像头权限未开启，请点地址栏左侧的锁形图标，在「权限」中允许使用摄像头，然后重新开启相机。";
+    if (isIOS())
+      return "摄像头权限未开启，请在 Safari 的「网站设置」允许相机，或在 iPhone「设置 → Safari」中允许相机后重试。";
+    return "摄像头权限未开启，请在浏览器设置中允许使用摄像头，然后重新开启相机。";
+  }
+  if (e?.name === "NotFoundError")
+    return "未找到摄像头，可上传标签图片或手动输入。";
+  if (e?.name === "NotReadableError" || e?.name === "OverconstrainedError")
+    return "摄像头被其他应用占用或不可用，请关闭其他相机应用后重新开启相机。";
+  return e?.message || "摄像头启动失败，请重新开启相机，也可上传照片或手动输入。";
+}
+
+/** 安全连接提示：Android 用 Chrome，iPhone 用 Safari，桌面用 Chrome/Edge。 */
+function secureContextHelp() {
+  if (isAndroid())
+    return "摄像头需要 HTTPS 安全连接才能使用，请用 Chrome 打开 https:// 地址；也可上传照片或手动输入。";
+  if (isIOS())
+    return "摄像头需要 HTTPS 安全连接才能使用，请用 Safari 打开 https:// 地址；也可上传照片或手动输入。";
+  return "摄像头需要 HTTPS 安全连接才能使用，请用 Chrome 或 Edge 打开 https:// 地址；也可上传照片或手动输入。";
 }
 export default function Scanner({
   mode,
@@ -115,6 +180,7 @@ export default function Scanner({
   onError,
   auto,
   contextKey,
+  flash = null,
 }) {
   const video = useRef(null),
     stream = useRef(null),
@@ -145,6 +211,8 @@ export default function Scanner({
     [focus, setFocus] = useState({}),
     [error, setError] = useState(""),
     [textFeedback, setTextFeedback] = useState(null);
+  // 相机开启时按 Android 硬件/手势返回只关闭相机，不离开录入页。
+  useBackDismiss(active, () => setActive(false));
   useLayoutEffect(() => {
     textRecognition.current.setContext(
       !disabled && mode === "handwriting" && ocr
@@ -166,7 +234,7 @@ export default function Scanner({
     // Match the tall phone reticle and the wider desktop reticle exactly.
     const portrait = window.matchMedia("(max-width: 720px)").matches;
     const region = portrait
-      ? { x: 0.12, y: 0.16, w: 0.76, h: 0.68 }
+      ? { x: 0.2, y: 0.1, w: 0.6, h: 0.8 }
       : { x: 0.1, y: 0.28, w: 0.8, h: 0.44 };
     const sw = visibleW * (crop ? region.w : 1),
       sh = visibleH * (crop ? region.h : 1),
@@ -200,12 +268,15 @@ export default function Scanner({
     barcodeGate.current = gate;
     const run = async () => {
       try {
-        if (!window.isSecureContext)
-          throw new Error(
-            "摄像头需要 HTTPS 地址，请使用安全连接；也可拍照上传或手动输入。",
-          );
+        if (!window.isSecureContext) throw new Error(secureContextHelp());
         if (!navigator.mediaDevices?.getUserMedia)
-          throw new Error("当前浏览器不能打开摄像头，可拍照上传或手动输入。");
+          throw new Error(
+            isAndroid()
+              ? "当前浏览器不能打开摄像头，请用 Chrome 打开 HTTPS 地址；也可上传照片或手动输入。"
+              : isIOS()
+                ? "当前浏览器不能打开摄像头，请用 Safari 打开 HTTPS 地址；也可上传照片或手动输入。"
+                : "当前浏览器不能打开摄像头，请用 Chrome 或 Edge 打开 HTTPS 地址；也可上传照片或手动输入。",
+          );
         const media = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: "environment" },
@@ -304,13 +375,7 @@ export default function Scanner({
         tick();
       } catch (e) {
         if (alive) {
-          setError(
-            e.name === "NotAllowedError"
-              ? "摄像头权限未开启，请在浏览器中允许相机访问。"
-              : e.name === "NotFoundError"
-                ? "未找到摄像头，可上传照片或手动输入。"
-                : e.message,
-          );
+          setError(cameraHelp(e));
           setActive(false);
         }
       }
@@ -507,7 +572,11 @@ export default function Scanner({
             </p>
             <button
               className="camera-start primary"
-              onClick={() => setActive(true)}
+              onClick={() => {
+                // 必须在用户手势里解锁提示音，Android Chrome 才允许后续播放。
+                primeAlertAudio();
+                setActive(true);
+              }}
               disabled={disabled}
             >
               <Camera size={17} />
@@ -521,6 +590,15 @@ export default function Scanner({
           <i />
           <i />
         </div>
+        {flash && (
+          <div className="scan-flash" role="status" aria-live="assertive" key={flash.id}>
+            <span className="scan-flash-icon">
+              <CheckCheck size={22} />
+            </span>
+            <strong>已入格 {flash.slot}</strong>
+            <span className="scan-flash-code">{flash.code}</span>
+          </div>
+        )}
         {active && (
           <div className="camera-bottom">
             <span>保持标签完整入框，避免反光</span>
@@ -578,6 +656,8 @@ export default function Scanner({
         <button
           className="upload secondary"
           onClick={() => {
+            // 上传也是提示音可能响起的路径，借这次手势解锁一次。
+            primeAlertAudio();
             setActive(false);
             file.current.click();
           }}

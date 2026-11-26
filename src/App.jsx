@@ -39,7 +39,13 @@ import Scanner, { signalSuccess } from "./Scanner";
 import BoxLibrary from "./BoxLibrary";
 import BoxGrid from "./BoxGrid";
 import Tour from "./Tour";
-import VoiceRecorder from "./VoiceRecorder";
+import { useBackDismiss, useBackBlock } from "./back-guard";
+import {
+  platform,
+  useInstallPrompt,
+  useThemeColor,
+  installGuide,
+} from "./device";
 import { addTiming, useTimings, percentile, timingsCSV } from "./performance";
 import {
   useStore,
@@ -73,7 +79,6 @@ const NAV = [
 const MODES = [
   ["barcode", Barcode, "条码", "条码 / 二维码"],
   ["handwriting", PencilLine, "文字", "手写 / 文字"],
-  ["voice", Mic, "语音", "语音录入"],
 ];
 const SOURCE = {
   barcode: "条码",
@@ -206,12 +211,21 @@ export default function App({ embedded = false, onWarehouse }) {
     [mapOpen, setMapOpen] = useState(true),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState("all"),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [scanFlash, setScanFlash] = useState(null);
   const lock = useRef(false),
     toastTimer = useRef(),
     manualInput = useRef();
   // ---- 导航教程：首次进入录入页自动展示，设置页 / 空状态可重看（docs §0） ----
   const [tourOpen, setTourOpen] = useState(false);
+  // ---- Android 硬件/手势返回键：先关最上层浮层，再回到录入页（docs/ANDROID-TEST.md）----
+  useBackDismiss(platform.mobile && tab !== "scan", () => setTab("scan"));
+  useBackDismiss(!!modal, () => setModal(null));
+  useBackDismiss(manualOpen, () => setManualOpen(false));
+  // 导航教程按规范不能误触关闭，返回键同样拦截，不能退出 App。
+  useBackBlock(tourOpen);
+  // 独立 PWA（深色录入 App）用黑色状态栏；嵌在云平台里由云平台决定浅色。
+  useThemeColor(embedded ? null : "#000000");
   const tourAutoShown = useRef(false);
   const tourKey = `cryokeep-tour-v1:${workspaceContext()?.user?.id || "local"}:${prefs.deviceId || "device"}`;
   const tourSeen = () => {
@@ -240,6 +254,12 @@ export default function App({ embedded = false, onWarehouse }) {
     setToast({ text, type });
     toastTimer.current = setTimeout(() => setToast(null), 4500);
   };
+  // 扫码成功后在取景框上短暂展示「已入格 + 编号」，让操作员明确这一管已录对。
+  useEffect(() => {
+    if (!scanFlash) return;
+    const timer = setTimeout(() => setScanFlash(null), 900);
+    return () => clearTimeout(timer);
+  }, [scanFlash]);
   useEffect(() => {
     initialize();
   }, []);
@@ -404,6 +424,13 @@ export default function App({ embedded = false, onWarehouse }) {
       // AudioContext creation/closing can interrupt iOS speech capture.
       signalSuccess(prefs.sound && source !== "voice");
       setManual("");
+      if (source === "barcode") {
+        setScanFlash({
+          id: sampleId,
+          slot: slotLabel(next, active.cols),
+          code,
+        });
+      }
       if (source === "photo")
         notify("图片标签已放入当前格，可在样本详情补录编号");
       if (next === active.rows * active.cols - 1)
@@ -750,33 +777,7 @@ export default function App({ embedded = false, onWarehouse }) {
                       <button onClick={openNew}>新建下一盒</button>
                     </div>
                   )}
-                  {mode === "voice" ? (
-                    <div className="scan-voice-block">
-                      <InputModes mode={mode} onChange={setMode} />
-                      <div className="voice-workspace">
-                        <VoiceRecorder
-                          key={active?.id || "new"}
-                          box={active}
-                          samples={samples}
-                          next={next}
-                          owned={owned}
-                          blocked={!!modal || hasConflict}
-                          busy={busy}
-                          onRecord={(code, target) =>
-                            record(code, "voice", "", {}, target)
-                          }
-                          onNew={openNew}
-                          onBoxes={() => setTab("boxes")}
-                          initialLanguage={prefs.voiceLang || "zh-CN"}
-                          onLanguageChange={(voiceLang) =>
-                            setPrefs({ voiceLang })
-                          }
-                          onCell={openCell}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <>
+                  <>
                       <div className="scan-body">
                         <div className="scan-camera-col">
                           <InputModes mode={mode} onChange={setMode} />
@@ -805,6 +806,7 @@ export default function App({ embedded = false, onWarehouse }) {
                               ocr={canRecognizeText}
                               onError={(msg) => notify(msg, "error")}
                               auto={prefs.auto}
+                              flash={scanFlash}
                             />
                           </section>
                           {mode === "handwriting" && (
@@ -1065,7 +1067,6 @@ export default function App({ embedded = false, onWarehouse }) {
                         </div>
                       </div>
                     </>
-                  )}
                 </>
               )}
             </div>
@@ -2483,12 +2484,7 @@ function Settings({
             <Download size={16} />
             导出速度记录
           </button>
-          <div className="settings-row">
-            <div>
-              <strong>手机安装</strong>
-              <p>在手机浏览器打开团队 HTTPS 地址，通过菜单“添加到主屏幕”。</p>
-            </div>
-          </div>
+          <PhoneInstall notify={notify} />
           <p className="footnote">
             实时摄像头需要 HTTPS 地址，localhost
             只能在本机预览；文字识别需要连接团队服务。手机安装与速度记录仅用于本地核对。
@@ -2496,6 +2492,60 @@ function Settings({
         </div>
       </section>
     </div>
+  );
+}
+function PhoneInstall({ notify }) {
+  const install = useInstallPrompt();
+  const guide = installGuide(install.installed);
+  const deviceLabel = platform.android
+    ? "Android 手机"
+    : platform.ios
+      ? "iPhone"
+      : "桌面浏览器";
+  return (
+    <>
+      <div className="settings-row">
+        <div>
+          <strong>{guide.title}</strong>
+          <p>
+            {deviceLabel} ·{" "}
+            {install.installed
+              ? "从桌面图标打开即为全屏 App"
+              : install.canPrompt
+                ? "可一键安装到主屏幕"
+                : "按下面步骤手动安装"}
+          </p>
+        </div>
+        <b>{install.installed ? "已安装" : "未安装"}</b>
+      </div>
+      {!install.installed && (
+        <p className="footnote">
+          {guide.steps.map((step, index) => `${index + 1}. ${step}`).join(" ")}
+        </p>
+      )}
+      {install.canPrompt && (
+        <button
+          className="secondary full-width"
+          onClick={async () => {
+            const { outcome } = await install.install();
+            notify(
+              outcome === "accepted"
+                ? "已开始安装，完成后从桌面图标打开"
+                : outcome === "dismissed"
+                  ? "已取消安装，可稍后在这里重试"
+                  : "当前浏览器没有弹出安装提示，请按上面的步骤手动安装",
+              outcome === "accepted" ? "success" : "error",
+            );
+          }}
+        >
+          <Download size={16} />
+          安装到主屏幕
+        </button>
+      )}
+      {!install.installed && !install.canPrompt && (
+        <p className="footnote">{guide.hint}</p>
+      )}
+    </>
   );
 }
 function Toggle({ title, description, checked, onChange }) {

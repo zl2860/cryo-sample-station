@@ -27,7 +27,8 @@
   color: var(--text);
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
-    sans-serif;
+    "Noto Sans SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "MiSans",
+    "Source Han Sans SC", sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -785,5 +786,42 @@
   }
   .pf-overlay {
     padding: 12px;
+  }
+}
+
+/* ==========================================================================
+   Android Chrome 平台适配（2026-11）
+   运营后台仍是浅色桌面优先界面：仅补画布底色与手机断点的触摸反馈，
+   1440 桌面布局、字号、间距不变。
+   ========================================================================== */
+
+/* 1) 画布底色：浅色后台的 html 画布默认白，启动/回弹会露白；用与 --bg 相同的
+      浅灰兜底，不在任何卡片内引入新颜色。 */
+html:has(.platform) {
+  background: #f5f6f8;
+  color-scheme: light;
+}
+
+/* 2) 触摸反馈：手机断点下消除 Android 蓝色高亮块与双击缩放，并补按压变暗反馈
+      （后台按钮桌面无 :active 样式）。@supports not (-webkit-touch-callout)
+      跳过 iOS Safari，桌面鼠标环境无视觉变化；:focus-visible 保持不变。 */
+@supports not (-webkit-touch-callout: none) {
+  @media (max-width: 760px) {
+    .platform {
+      -webkit-tap-highlight-color: transparent;
+    }
+    .platform button,
+    .platform a,
+    .platform [role="button"],
+    .platform label,
+    .platform tbody tr {
+      touch-action: manipulation;
+    }
+    .platform button:not(:disabled):active,
+    .platform a:active,
+    .platform [role="button"]:active,
+    .platform tbody tr:active {
+      opacity: 0.66;
+    }
   }
 }
